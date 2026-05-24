@@ -1,0 +1,5 @@
+mode = "go"
+run = "go build . && ./buttons"
+compile = "go build ."
+test = "go test ."
+sourcefiles = "**/*.go"
