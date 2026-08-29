@@ -1,9 +1,9 @@
 package theme
 
 import (
-	"github.com/tomet/buttons/clr"
-	"github.com/tomet/buttons/fnt"
-	"github.com/tomet/buttons/geo"
+	"github.com/tomet/eui/clr"
+	"github.com/tomet/eui/fnt"
+	"github.com/tomet/eui/geo"
 )
 
 var (
@@ -14,21 +14,31 @@ var (
 	//
 	// Text-Farbe für Labels, Button-Texte, Daten-Zellen, ...
 	White = clr.Gray(0xd0)
+	// Table-Header
+	DarkWhite = clr.Gray(0x90)
 
-	// Hintergrund für Secondary Buttons ("Abbrechen", "Nein")
-	Gray = clr.RGB(40, 50, 65)
-	// Hintergrund für Dialog-Boxen, TableRow-Hover, ...
-	DarkGray = Gray.ScaleBrightness(0.55)
+	// Hintergrund für Dialog-Boxen
+	Gray = clr.RGB(50, 52, 54)
+	// Hintergrund für TableRow-Hover, Disabled-Button-Hintergrund...
+	DarkGray = clr.RGB(34, 38, 39)
 
 	// Hintergrund für Primary-Buttons
-	Blue = clr.RGB(0x00, 0x66, 0x99)
+	PrimaryBlue = clr.RGB(0x00, 0x66, 0x99)
+	// Hintergrund für Secondary Buttons ("Abbrechen", "Nein")
+	SecondaryBlue = clr.RGB(50, 60, 75)
 
-	// Für grüne Buttons
+	// Für grüne Buttons oder Checkbox-Knöpfe
 	Green = clr.RGB(0x00, 0x85, 0x25)
 
-	// Für Warnungs-Texte und -Ränder
+	// Für Fehler-Texte und -Ränder
 	Red = clr.RGB(0x85, 0x00, 0x25)
-
+	
+	// Für Warnungs-Texte
+	Yellow = clr.RGB(0x85, 0x85, 0x00)
+	
+	// Für den Text-Cursor
+	CursorColor = clr.RGB(0x00, 0x99, 0xff)	
+	
 	//--------------------------------------------------------------------------------
 	// Dimensionen
 	//--------------------------------------------------------------------------------
@@ -41,11 +51,18 @@ var (
 	ButtonWidth float64 = 140.0
 
 	// Der Radius der Ecken von Buttons.
-	CornerRadius = 5.0
+	CornerRadius = 3.0
 
 	// Die Höhe unde Breite eines Icons, z.B. in einem Button.
 	IconSize = 24.0
-
+	
+	// Die Breite einer vertikalen Scrollbar bzw. die Höhe einer horizontalen
+	// Scrollbar
+	ScrollbarWidth = 18.0
+	
+	// Die Größe des Pfeils (Dreiecks) bei Sortier-Tabellen-Columnen.
+	ArrowSize = 12.0
+	
 	//--------------------------------------------------------------------------------
 	// Abstände
 	//--------------------------------------------------------------------------------
@@ -64,15 +81,18 @@ var (
 	//--------------------------------------------------------------------------------
 	//
 	// Default-Padding für das Window oder Dialog-Boxen.
-	Padding = geo.InsetAll(BigSpace)
+	Padding = geo.SidesAll(BigSpace)
 
 	// Padding für Tabellen-Zellen
-	CellPadding = geo.Inset{
+	CellPadding = geo.Sides{
 		Top:    SmallSpace,
 		Bottom: SmallSpace,
 		Left:   Space,
 		Right:  Space,
 	}
+	
+	// Padding für Edit-Felder zwischen Rand und Text
+	SmallPadding = geo.SidesAll(SmallSpace)
 
 	//--------------------------------------------------------------------------------
 	// Schriften
@@ -85,5 +105,5 @@ var (
 	SmallFont = Font.WithSize(15.0)
 
 	// Der Standard Mono-Space-Font.
-	MonoFont = fnt.NewFont(fnt.DejaVuSansMono, 16.0)
+	MonoFont = fnt.NewFont(fnt.DejaVuSansMono, Font.Size())
 )

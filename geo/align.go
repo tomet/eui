@@ -4,7 +4,7 @@ package geo
 //
 // Es muß immer die horizontale und die vertikale Ausrichtung in zwei
 // separaten Werten gespeichert werden
-// ([github.com/tomet/buttons/ui.Bar.SetVAlign] und [github.com/tomet/buttons/ui.Bar.SetHAlign]).
+// ([github.com/tomet/eui/ui.Bar.SetVAlign] und [github.com/tomet/eui/ui.Bar.SetHAlign]).
 //
 // Zur bessern Lesbarkeit werden allerding Alias-Konstanten definiert:
 // [Left] == [Start], [Bottom] == [End], usw.

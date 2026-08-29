@@ -10,7 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
-	"github.com/tomet/buttons/utl"
+	"github.com/tomet/eui/utl"
 )
 
 var (

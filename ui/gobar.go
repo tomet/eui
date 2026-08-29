@@ -8,30 +8,40 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tomet/buttons/notify"
-	"github.com/tomet/buttons/utl"
+	"github.com/tomet/eui/notify"
+	"github.com/tomet/eui/utl"
 )
 
 var (
 	notFoundError = errors.New("Not found")
 )
 
-func detectWindowId() string {
+func detectWindowId() {
 	time.Sleep(time.Millisecond * 50)
-	for retry := 10; retry > 0; retry-- {
-		lines, err := gobar("win", "list", "--pid="+utl.ToStr(os.Getpid()), "id")
-		if err == nil && len(lines) > 0 {
-			Win.id = lines[0]
-			return lines[0]
+
+	interval := 200
+	maxInterval := 5000
+
+	pidOpt := fmt.Sprintf("--pid=%d", os.Getpid())
+
+	for {
+		cmd := exec.Command("gobar", "win", "list", pidOpt, "id")
+		data, err := cmd.CombinedOutput()
+		if err == nil {
+			lines := splitLines(data)
+			if len(lines) == 1 {
+				Win.id = lines[0]
+				return
+			}
 		}
 
-		if err != nil && err != notFoundError {
-			break
-		}
+		time.Sleep(time.Millisecond * time.Duration(interval))
 
-		time.Sleep(time.Millisecond * 200)
+		interval *= 2
+		if interval > maxInterval {
+			interval = maxInterval
+		}
 	}
-	return "unknown-window-id"
 }
 
 func gobar(args ...any) ([]string, error) {
@@ -39,7 +49,6 @@ func gobar(args ...any) ([]string, error) {
 	cmd := exec.Command("gobar", strs...)
 
 	data, err := cmd.CombinedOutput()
-	output := string(data)
 
 	if err != nil {
 		var exitErr *exec.ExitError
@@ -49,14 +58,18 @@ func gobar(args ...any) ([]string, error) {
 				return nil, notFoundError
 			}
 		}
-		msg := "Fehler beim Ausführen von\n    " + strings.Join(strs, " ") + "\n===[ Ausgabe ]===\n" + output
+		msg := "Fehler beim Ausführen von\n    gobar " + strings.Join(strs, " ") + "\n===[ Ausgabe ]===\n" + string(data)
 		notify.Warn(msg)
 		return nil, fmt.Errorf("Fehler beim Ausführen von gobar(1): %w", err)
 	}
 
-	lines := strings.Split(output, "\n")
+	return splitLines(data), nil
+}
+
+func splitLines(data []byte) []string {
+	lines := strings.Split(string(data), "\n")
 	if len(lines) > 0 && lines[len(lines)-1] == "" {
 		lines = lines[:len(lines)-1]
 	}
-	return lines, nil
+	return lines
 }

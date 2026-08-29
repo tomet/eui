@@ -1,5 +1,5 @@
 mode = "go"
-run = "cd ../buttons-sample && go build . && ./buttons-sample"
+run = "cd ../eui-sample && go build . && ./eui-sample"
 compile = "go build ."
-test = "go test ./keys"
+test = "go test ./keys ./utl"
 sourcefiles = "**/*.go"

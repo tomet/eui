@@ -49,7 +49,7 @@ func newFamily(normal, bold, italic, boldItalic []byte) *Family {
 }
 
 func loadFace(data []byte) *text.GoTextFaceSource {
-	src, err := text.NewGoTextFaceSource(bytes.NewReader(dejaVuSans))
+	src, err := text.NewGoTextFaceSource(bytes.NewReader(data))
 	if err != nil {
 		log.Fatal(err)
 	}

@@ -17,7 +17,8 @@ func (t *timer) done() bool {
 
 func (t *timer) fire() {
 	if t.callback != nil {
-		t.callback()
+		cb := t.callback
 		t.callback = nil
+		cb()
 	}
 }

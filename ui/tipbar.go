@@ -1,9 +1,9 @@
 package ui
 
 import (
-	"github.com/tomet/buttons/geo"
-	"github.com/tomet/buttons/keys"
-	"github.com/tomet/buttons/theme"
+	"github.com/tomet/eui/geo"
+	"github.com/tomet/eui/keys"
+	"github.com/tomet/eui/theme"
 )
 
 type tipBar struct {
@@ -61,7 +61,7 @@ func (tb *tipBar) Draw(c *Canvas, area geo.Area) {
 
 	if hasShortcut {
 		shortcutArea = shortcutArea.AlignInsideOf(contentArea, geo.CenterLeft)
-		c.SetFillColor(theme.Gray).
+		c.SetFillColor(theme.SecondaryBlue).
 			FillRoundArea(shortcutArea, theme.CornerRadius)
 		c.SetFont(theme.SmallFont).
 			SetPrintColor(theme.White).

@@ -25,7 +25,11 @@ func (a Area) String() string {
 	return fmt.Sprintf("Area{X=%v Y=%v W=%v H=%v}", a.X, a.Y, a.W, a.H)
 }
 
-func (a Area) ContainsPoint(x, y float64) bool {
+func (a Area) ContainsPoint(p Point) bool {
+	return a.ContainsPosition(p.X, p.Y)
+}
+
+func (a Area) ContainsPosition(x, y float64) bool {
 	if x < a.X || y < a.Y {
 		return false
 	}
@@ -38,39 +42,39 @@ func (a Area) ContainsPoint(x, y float64) bool {
 }
 
 func (a Area) ContainsArea(b Area) bool {
-	return a.ContainsPoint(b.Pos()) && a.ContainsPoint(b.Pos2())
+	return a.ContainsPoint(b.TopLeft()) && a.ContainsPoint(b.BottomRight())
 }
 
 //--------------------------------------------------------------------------------
 // Position
 //--------------------------------------------------------------------------------
 
-func (a *Area) SetPos(x, y float64) *Area {
+func (a *Area) SetXY(x, y float64) *Area {
 	a.X = x
 	a.Y = y
 	return a
 }
 
-func (a *Area) Pos() (x, y float64) {
+func (a Area) XY() (x, y float64) {
 	return a.X, a.Y
 }
 
-func (a *Area) WithPos(x, y float64) Area {
+func (a Area) WithXY(x, y float64) Area {
 	return Area{x, y, a.W, a.H}
 }
 
-func (a *Area) Pos2() (x2, y2 float64) {
-	return a.X2(), a.Y2()
+func (a Area) X2Y2() (x2, y2 float64) {
+	return a.X + a.W, a.Y + a.H
 }
 
-// Ist [Area.X] + [Area.W].
-func (a Area) X2() float64 {
-	return a.X + a.W
+func (a Area) WithX(x float64) Area {
+	a.X = x
+	return a
 }
 
-// Ist [Area.Y] + [Area.H]
-func (a Area) Y2() float64 {
-	return a.Y + a.H
+func (a Area) WithY(y float64) Area {
+	a.Y = y
+	return a
 }
 
 func (a Area) CenterX() float64 {
@@ -79,6 +83,72 @@ func (a Area) CenterX() float64 {
 
 func (a Area) CenterY() float64 {
 	return a.Y + (a.H / 2.0)
+}
+
+func (a Area) TopY() float64 {
+	return a.Y
+}
+
+func (a Area) LeftX() float64 {
+	return a.Y
+}
+
+func (a Area) RightX() float64 {
+	return a.X + a.W
+}
+
+func (a Area) BottomY() float64 {
+	return a.Y + a.H
+}
+
+func (a Area) TopLeft() Point {
+	return Point{a.X, a.Y}
+}
+
+func (a Area) BottomRight() Point {
+	return Point{a.X + a.W, a.Y + a.H}
+}
+
+func (a Area) TopRight() Point {
+	return Point{a.X+a.W, a.Y}
+}
+
+func (a Area) BottomLeft() Point {
+	return Point{a.X, a.Y+a.H}
+}
+
+func (a Area) Center() Point {
+	return Point{a.CenterX(), a.CenterY()}
+}
+
+func (a Area) WithTopLeft(p Point) Area {
+	a.X = p.X
+	a.Y = p.Y
+	return a
+}
+
+func (a Area) WithTopRight(p Point) Area {
+	a.X = p.X-a.W
+	a.Y = p.Y
+	return a
+}
+
+func (a Area) WithBottomLeft(p Point) Area {
+	a.X = p.X
+	a.Y = p.Y-a.H
+	return a
+}
+
+func (a Area) WithBottomRight(p Point) Area {
+	a.X = p.X-a.W
+	a.Y = p.Y-a.H
+	return a
+}
+
+func (a Area) WithCenter(p Point) Area {
+	a.X = p.X - a.W/2
+	a.Y = p.Y - a.H/2
+	return a
 }
 
 //--------------------------------------------------------------------------------
@@ -110,11 +180,13 @@ func (a Area) XYWH() (x, y, w, h float64) {
 //--------------------------------------------------------------------------------
 
 func (a Area) WithHeight(h float64) Area {
-	return Area{a.X, a.Y, a.W, h}
+	a.H = h
+	return a
 }
 
 func (a Area) WithWidth(w float64) Area {
-	return Area{a.X, a.Y, w, a.H}
+	a.W = w
+	return a
 }
 
 func (a Area) WithSize(w, h float64) Area {
@@ -135,20 +207,68 @@ func (a *Area) Size() (w, h float64) {
 // Areas
 //--------------------------------------------------------------------------------
 
-func (a Area) TopArea(h float64) Area {
+// Ein Streifen am oberen des Areas.
+func (a Area) TopInsideBar(h float64) Area {
 	return Area{a.X, a.Y, a.W, h}
 }
 
-func (a Area) LeftArea(w float64) Area {
+// Ein Streifen am linken Rand des Areas.
+func (a Area) LeftInsideBar(w float64) Area {
 	return Area{a.X, a.Y, w, a.H}
 }
 
-func (a Area) BottomArea(h float64) Area {
-	return Area{a.X, a.Y2() - h, a.W, h}
+// Ein Streifen am unteren Rand des Areas.
+func (a Area) BottomInsideBar(h float64) Area {
+	return Area{a.X, a.BottomY() - h, a.W, h}
 }
 
-func (a Area) RightArea(w float64) Area {
-	return Area{a.X2() - w, a.Y, w, a.H}
+// Ein Streifen am rechten Rand des Areas.
+func (a Area) RightInsideBar(w float64) Area {
+	return Area{a.RightX() - w, a.Y, w, a.H}
+}
+
+//--------------------------------------------------------------------------------
+// Split
+//--------------------------------------------------------------------------------
+
+func (a Area) SplitLeft(leftWidth float64) (leftArea, rightArea Area) {
+	return a.LeftInsideBar(leftWidth), a.ShrinkLeft(leftWidth)
+}
+
+func (a Area) SplitRight(rightWidth float64) (leftArea, rightArea Area) {
+	return a.ShrinkRight(rightWidth), a.RightInsideBar(rightWidth)
+}
+
+func (a Area) SplitTop(topHeight float64) (topArea, bottomArea Area) {
+	return a.TopInsideBar(topHeight), a.ShrinkTop(topHeight)
+}
+
+func (a Area) SplitBottom(bottomHeight float64) (topArea, bottomArea Area) {
+	return a.ShrinkBottom(bottomHeight), a.BottomInsideBar(bottomHeight)
+}
+
+//--------------------------------------------------------------------------------
+// Border
+//--------------------------------------------------------------------------------
+
+// Ein Streifen überhalb des oberen Randes.
+func (a Area) TopOutsideBar(h float64) Area {
+	return Area{a.X, a.Y - h, a.W, h}
+}
+
+// Ein Streifen unterhalb des unteren Randes.
+func (a Area) BottomOutsideBar(h float64) Area {
+	return Area{a.X, a.BottomY(), a.W, h}
+}
+
+// Ein Streifen links neben dem linken Rand.
+func (a Area) LeftOutsideBar(w float64) Area {
+	return Area{a.X - w, a.Y, w, a.H}
+}
+
+// Ein Streifen rechts neben dem rechten Rand.
+func (a Area) RightOutsideBar(w float64) Area {
+	return Area{a.RightX(), a.Y, w, a.H}
 }
 
 //--------------------------------------------------------------------------------
@@ -156,19 +276,19 @@ func (a Area) RightArea(w float64) Area {
 //--------------------------------------------------------------------------------
 
 func (a Area) ShrinkTop(h float64) Area {
-	return a.BottomArea(a.H - h)
+	return a.BottomInsideBar(a.H - h)
 }
 
 func (a Area) ShrinkBottom(h float64) Area {
-	return a.TopArea(a.H - h)
+	return a.TopInsideBar(a.H - h)
 }
 
 func (a Area) ShrinkLeft(w float64) Area {
-	return a.RightArea(a.W - w)
+	return a.RightInsideBar(a.W - w)
 }
 
 func (a Area) ShrinkRight(w float64) Area {
-	return a.LeftArea(a.W - w)
+	return a.LeftInsideBar(a.W - w)
 }
 
 func (a Area) ShrinkLeftRight(size float64) Area {
@@ -179,16 +299,16 @@ func (a Area) ShrinkTopBottom(size float64) Area {
 	return a.ShrinkTop(size).ShrinkBottom(size)
 }
 
-func (a Area) Shrink(inset Inset) Area {
-	a.X += inset.Left
-	a.Y += inset.Top
-	a.W -= (inset.Left + inset.Right)
-	a.H -= (inset.Top + inset.Bottom)
+func (a Area) Shrink(sides Sides) Area {
+	a.X += sides.Left
+	a.Y += sides.Top
+	a.W -= (sides.Left + sides.Right)
+	a.H -= (sides.Top + sides.Bottom)
 	return a
 }
 
 func (a Area) ShrinkAll(size float64) Area {
-	return a.Shrink(InsetAll(size))
+	return a.Shrink(SidesAll(size))
 }
 
 //--------------------------------------------------------------------------------
@@ -219,12 +339,12 @@ func (a Area) GrowLeftRight(size float64) Area {
 	return a.GrowLeft(size).GrowRight(size)
 }
 
-func (a Area) Grow(inset Inset) Area {
-	return a.Shrink(inset.NegateAll())
+func (a Area) Grow(sides Sides) Area {
+	return a.Shrink(sides.NegateAll())
 }
 
 func (a Area) GrowAll(size float64) Area {
-	return a.Grow(InsetAll(size))
+	return a.Grow(SidesAll(size))
 }
 
 //--------------------------------------------------------------------------------
@@ -301,7 +421,7 @@ func (a Area) MoveAboveOf(other Area) Area {
 }
 
 func (a Area) MoveBelowOf(other Area) Area {
-	a.Y = other.Y2()
+	a.Y = other.BottomY()
 	return a
 }
 
@@ -311,7 +431,7 @@ func (a Area) MoveLeftOf(other Area) Area {
 }
 
 func (a Area) MoveRightOf(other Area) Area {
-	a.X = other.X2()
+	a.X = other.RightX()
 	return a
 }
 
@@ -327,8 +447,8 @@ func (a Area) ToRectangle() image.Rectangle {
 			Y: int(a.Y),
 		},
 		Max: image.Point{
-			X: int(a.X2()),
-			Y: int(a.Y2()),
+			X: int(a.RightX()),
+			Y: int(a.BottomY()),
 		},
 	}
 }

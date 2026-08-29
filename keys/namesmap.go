@@ -69,5 +69,7 @@ var (
 		Delete:   "Delete",
 		PageUp:   "PageUp",
 		PageDown: "PageDown",
+		
+		Space: "Space",
 	}
 )

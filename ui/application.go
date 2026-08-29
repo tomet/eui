@@ -8,13 +8,8 @@ import (
 
 	"github.com/hajimehoshi/ebiten/v2"
 
-	"github.com/tomet/buttons/dbg"
-	"github.com/tomet/buttons/evt"
-	"github.com/tomet/buttons/geo"
-)
-
-const (
-	doubleClickDuration = time.Millisecond * 200
+	"github.com/tomet/eui/dbg"
+	"github.com/tomet/eui/evt"
 )
 
 type Application struct {
@@ -22,11 +17,6 @@ type Application struct {
 
 	loops        []*loop
 	ackFirstLoop chan struct{}
-
-	clickTime   time.Time
-	clickButton evt.MouseButton
-	pressedX    float64
-	pressedY    float64
 
 	quit bool
 }
@@ -75,12 +65,14 @@ func (app *Application) Run(appFn func()) {
 		os.Exit(0)
 	}()
 
-	// warten bis die mainFn() zum ersten Mal ui.RunNewLoop() aufruft.
+	// warten bis die appFn() zum ersten Mal ui.RunNewLoop() aufruft.
 	// Erst dann das Fenster öffnen.
 	<-app.ackFirstLoop
 
 	gameOpts := &ebiten.RunGameOptions{
-		X11ClassName: Win.WmClass(),
+		GraphicsLibrary: ebiten.GraphicsLibraryOpenGL,
+		X11ClassName:    Win.WmClass(),
+		DisableHiDPI:    true,
 	}
 
 	if err := ebiten.RunGameWithOptions(newGame(), gameOpts); err != nil {
@@ -164,15 +156,13 @@ func (app *Application) Quit() {
 // Events
 //--------------------------------------------------------------------------------
 
-func (app *Application) fireEvent(event evt.Event) (handled bool) {
-	// die TitleBar bekommt alle Events zuerst
-	if Win.titleBar != nil && Win.titleBar.HandleEvent(event) {
-		return true
+func (app *Application) fireEvent(event evt.Event) {
+	// Doppelten Aufruf eines Events verhindern!
+	if event.IsConsumed() {
+		return
 	}
 
 	switch ev := event.(type) {
-	case *evt.ClickEvent:
-		dbg.Info(DebugClicks, ev)
 	case *evt.ShortcutEvent:
 		dbg.Info(DebugShortcuts, ev)
 	case *evt.ButtonEvent:
@@ -183,43 +173,16 @@ func (app *Application) fireEvent(event evt.Event) (handled bool) {
 		dbg.Info(DebugWindowClose, ev)
 	}
 
+	// die TitleBar bekommt alle Events zuerst
+	if Win.titleBar != nil {
+		Win.titleBar.HandleEvent(event)
+		if event.IsConsumed() {
+			return
+		}
+	}
+
 	if tl := app.topLoop(); tl != nil {
 		tl.eventCh <- event
 		<-tl.ackCh
-	}
-
-	return handled
-}
-
-func (app *Application) fireButtonEvent(btnEv *evt.ButtonEvent) {
-	app.fireEvent(btnEv)
-
-	if btnEv.State.IsPressed() {
-		app.clickButton = btnEv.Button
-		app.pressedX = btnEv.X
-		app.pressedY = btnEv.Y
-	} else if btnEv.Button == app.clickButton {
-		clicks := 1
-
-		if app.clickTime.After(time.Now().Add(-doubleClickDuration)) {
-			clicks = 2
-		}
-
-		minX, maxX := geo.MinMax(app.pressedX, btnEv.X)
-		minY, maxY := geo.MinMax(app.pressedY, btnEv.Y)
-
-		app.fireEvent(&evt.ClickEvent{
-			Area: geo.Area{
-				X: minX,
-				Y: minY,
-				W: maxX - minX,
-				H: maxY - minY,
-			},
-			Modifiers: btnEv.Modifiers,
-			Clicks:    clicks,
-			Button:    btnEv.Button,
-		})
-
-		app.clickTime = time.Now()
 	}
 }

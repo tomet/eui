@@ -3,12 +3,12 @@ package dlg
 import (
 	"slices"
 
-	"github.com/tomet/buttons/clr"
-	"github.com/tomet/buttons/evt"
-	"github.com/tomet/buttons/geo"
-	"github.com/tomet/buttons/keys"
-	"github.com/tomet/buttons/theme"
-	"github.com/tomet/buttons/ui"
+	"github.com/tomet/eui/clr"
+	"github.com/tomet/eui/evt"
+	"github.com/tomet/eui/geo"
+	"github.com/tomet/eui/keys"
+	"github.com/tomet/eui/theme"
+	"github.com/tomet/eui/ui"
 )
 
 type Dialog struct {
@@ -17,40 +17,42 @@ type Dialog struct {
 	eventArea *ui.EventArea
 	box       *ui.Bar
 	content   *ui.Bar
-	buttons   *ui.Bar
+	eui   *ui.Bar
 
 	actions []*Action
 	result  Result
 }
 
 func NewDialog() *Dialog {
-	eventArea := ui.NewEventArea().SetWindowCloseable(false)
-
-	buttons := ui.Row().SetWidth(ui.Fit)
+	eui := ui.Row().SetWidth(ui.Fit)
 	content := ui.VBar().SetWidth(ui.Fit).SetHeight(ui.Fit)
 
 	box := ui.VBar().
 		SetPadding(theme.Padding).
 		SetWidth(ui.Fit).
 		SetHeight(ui.Fit).
-		SetBg(theme.DarkGray).
+		SetBg(theme.Gray).
 		SetCornerRadius(theme.CornerRadius).
-		Add(content).
-		AddSpace(theme.BigSpace).
-		Add(buttons)
+		Add(
+			content,
+			ui.Space(theme.BigSpace),
+			eui,
+		)
 
-	eventArea.SetChild(box)
+	eventArea := ui.NewEventArea().
+		SetWindowCloseable(false).
+		SetChild(box)
 
 	return &Dialog{
 		eventArea: eventArea,
 		box:       box,
 		content:   content,
-		buttons:   buttons,
+		eui:   eui,
 	}
 }
 
-func (dlg *Dialog) Keymap() keys.Keymap {
-	return dlg.eventArea.Keymap
+func (dlg *Dialog) KeyMap() keys.KeyMap {
+	return dlg.eventArea.KeyMap
 }
 
 func (dlg *Dialog) Content() *ui.Bar {
@@ -71,11 +73,7 @@ func (dlg *Dialog) InvokeAction(action *Action) {
 }
 
 func (dlg *Dialog) Run() Result {
-	oldCloseable := ui.Win.Closeable()
-	ui.Win.SetCloseable(false)
-	defer ui.Win.SetCloseable(oldCloseable)
-
-	dlg.buttons.Clear()
+	dlg.eui.Clear()
 
 	var btn *ui.Button
 
@@ -93,7 +91,7 @@ func (dlg *Dialog) Run() Result {
 		btn.SetTip(action.tip).
 			SetShortcut(action.shortcut)
 
-		dlg.buttons.Add(btn)
+		dlg.eui.Add(btn)
 	}
 
 	dlg.anim = geo.NewAnim()
@@ -126,7 +124,7 @@ func (dlg *Dialog) Draw(c *ui.Canvas, area geo.Area) {
 			return
 		}
 	} else {
-		maxYOffset := area.Y2() - boxArea.Y
+		maxYOffset := area.BottomY() - boxArea.Y
 		yOffset := maxYOffset * (1.0 - dlg.anim.EasedProgress())
 		boxArea.Y += yOffset
 		dlg.anim.Step()

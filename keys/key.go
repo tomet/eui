@@ -1,13 +1,13 @@
 // [Key] definiert einen Shortcut. Also eine einzelne Taste oder ein Taste mit Modifiern.
 //
 // Ein [Key] dient NICHT zur Texteingabe! Für die Eingabe sichtbarer Zeichen gibt es ein
-// eigenes evt.Event ([github.com/tomet/buttons/ui.CharEntered]).
+// eigenes evt.Event ([github.com/tomet/eui/ui.CharEntered]).
 //
 // [Modifiers] ([Alt], [Ctrl], [Shift]) können jeder Taste hinzugefügt werden ([Key.WithCtrl], [Key.WithAlt], [Key.WithShift]).
 //
 // [Key]'s können einfach mit == verglichen werden, da sie nur uint32-Zahlen sind.
 //
-// [Modifier] sind einfach nur einzelne Bits (9 bis 11) dieser uint32-Zahl, die gesetzt sein können.
+// [Modifiers] sind einfach nur einzelne Bits (9 bis 11) dieser uint32-Zahl, die gesetzt sein können.
 //
 //	tab := keys.Tab
 //	shiftTab := keys.Tab.WithShift()
@@ -29,6 +29,8 @@
 //   mods, key := altCtrl.C.Split()
 //   fmt.Println(mods)     // Ctrl-Alt-
 //   fmt.Println(key)      // C
+//
+// Key-Chain's können mit der Funktion [Chain] realisiert werden. So sind z.B. Shortcuts wie "Alt-M E" möglich.
 package keys
 
 // Ein Key kann eine einzelne Taste ([F10], [A]) oder eine Kombination aus
@@ -112,4 +114,8 @@ func (k Key) String() string {
 		name = "?"
 	}
 	return k.Modifiers().String() + name
+}
+
+func (k Key) Shortcut() string {
+	return k.String()
 }

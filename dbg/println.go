@@ -3,7 +3,7 @@ package dbg
 import (
 	"fmt"
 
-	"github.com/tomet/buttons/utl"
+	"github.com/tomet/eui/utl"
 )
 
 func Println(fmtOrArg ...any) {

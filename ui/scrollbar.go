@@ -1,101 +1,64 @@
 package ui
 
 import (
-	"github.com/tomet/buttons/evt"
-	"github.com/tomet/buttons/geo"
-	"github.com/tomet/buttons/theme"
+	"github.com/tomet/eui/evt"
+	"github.com/tomet/eui/geo"
+	"github.com/tomet/eui/theme"
 )
 
-type Scrollbar struct {
+type scrollbar struct {
 	orientation geo.Orientation
 
-	area          geo.Area
-	handleArea    geo.Area
-	handleHovered bool
+	area       geo.Area
+	handleArea geo.Area
+	hovered    bool
 
-	totalSize       float64
-	visibleSize     float64
-	offset          float64
-	dragStartOffset float64
+	dataSize    float64
+	visibleSize float64
+	offset      float64
+
+	// die relative Position innerhalb des Handles, an
+	// welcher das Handle beim einem Drag gegriffen wurde.
+	// Das Kann ein Wert von 0 bis < HandleSize() sein.
+	grabOffset float64
 }
 
-//--------------------------------------------------------------------------------
-// Konstruktoren
-//--------------------------------------------------------------------------------
-
-func HScrollbar() *Scrollbar {
-	return &Scrollbar{orientation: geo.Horizontal}
-}
-
-func VScrollbar() *Scrollbar {
-	return &Scrollbar{orientation: geo.Vertical}
-}
-
-//--------------------------------------------------------------------------------
+// --------------------------------------------------------------------------------
 // Scrolling
-//--------------------------------------------------------------------------------
-
-// Setzt die gesamte Höhe des scrollbaren Bereichs.
-//
-// Das wäre bei einer Tabelle z.B. NRows * RowHeight.
-//
-// Gezeichnet wird jedoch immer nur das sichtbare Fenster (siehe [Scrollbar.VisibleSize]).
-func (sb *Scrollbar) SetTotalSize(size float64) *Scrollbar {
-	sb.totalSize = size
-	if !sb.IsVisible() {
-		sb.offset = 0.0
-	}
-	return sb
-}
-
+// --------------------------------------------------------------------------------
 // Liefert die Höhe des sichtbaren Bereichs.
 //
-// Bei einer horizontalen Scrollbar wird die Breite des sichtbaren Bereichs geliefert.
-func (sb *Scrollbar) VisibleSize() float64 {
+// Bei einer horizontalen scrollbar wird die Breite des sichtbaren Bereichs geliefert.
+func (sb *scrollbar) VisibleSize() float64 {
 	return sb.visibleSize
 }
 
-func (sb *Scrollbar) TotalSize() float64 {
-	return sb.totalSize
-}
-
-func (sb *Scrollbar) SetOffset(offset float64) *Scrollbar {
-	if sb.IsVisible() {
-		sb.offset = geo.Limit(offset, 0.0, sb.MaxOffset())
-	} else {
-		sb.offset = 0.0
-	}
+func (sb *scrollbar) SetOffset(offset float64) *scrollbar {
+	sb.offset = geo.Limit(offset, 0.0, sb.MaxOffset())
 	return sb
 }
-func (sb *Scrollbar) MaxOffset() float64 {
-	if sb.IsVisible() {
-		return sb.totalSize - sb.visibleSize
+
+func (sb *scrollbar) MaxOffset() float64 {
+	if offset := sb.dataSize - sb.visibleSize; offset > 0.0 {
+		return offset
 	}
 	return 0.0
 }
 
-func (sb *Scrollbar) IsVisible() bool {
-	return sb.totalSize > sb.visibleSize
-}
-
-func (sb *Scrollbar) AddToOffset(amount float64) *Scrollbar {
+func (sb *scrollbar) AddToOffset(amount float64) *scrollbar {
 	return sb.SetOffset(sb.offset + amount)
 }
 
-func (sb *Scrollbar) AddWheelOffset(amount float64) *Scrollbar {
+func (sb *scrollbar) AddWheelOffset(amount float64) *scrollbar {
 	return sb.AddToOffset(-amount * 20.0)
 }
 
-func (sb *Scrollbar) PositionFactor() float64 {
+func (sb *scrollbar) PositionFactor() float64 {
 	return sb.offset / sb.MaxOffset()
 }
 
-func (sb *Scrollbar) SetPositionFactor(factor float64) *Scrollbar {
+func (sb *scrollbar) SetCursorFactor(factor float64) *scrollbar {
 	return sb.SetOffset(sb.MaxOffset() * factor)
-}
-
-func (sb *Scrollbar) Offset() float64 {
-	return sb.offset
 }
 
 //--------------------------------------------------------------------------------
@@ -105,100 +68,98 @@ func (sb *Scrollbar) Offset() float64 {
 // Die Höhe des Schiebers in Pixel.
 //
 // Bei einer horizontalen Leiste wird die Breite des Schiebers geliefert.
-func (sb *Scrollbar) HandleSize() float64 {
-	return (sb.visibleSize / sb.totalSize) * sb.visibleSize
+func (sb *scrollbar) HandleSize() float64 {
+	return (sb.visibleSize / sb.dataSize) * sb.visibleSize
 }
 
 // Die minimale Y-Position der oberen Kante des Schiebers.
 //
 // Bei einer horizontalen Liste wird die minimale X-Position der linken Kante geliefert.
-func (sb *Scrollbar) HandleMinPosition() float64 {
-	return sb.orientation.MainAxis(sb.area.Pos())
+func (sb *scrollbar) HandleMinPosition() float64 {
+	return sb.orientation.MainAxis(sb.area.XY())
 }
 
 // Die maximale Y-Position der oberen Kante des Schiebers.
 //
 // Bei einer horizontalen Liste wird die maximale X-Position der linken Kante geliefert.
-func (sb *Scrollbar) HandleMaxPosition() float64 {
+func (sb *scrollbar) HandleMaxPosition() float64 {
 	return sb.HandleMinPosition() + sb.HandleMoveableDistance()
 }
 
 // Wieviele Pixel kann der Schieber verschoben werden?
-func (sb *Scrollbar) HandleMoveableDistance() float64 {
+func (sb *scrollbar) HandleMoveableDistance() float64 {
 	return sb.visibleSize - sb.HandleSize()
 }
 
 // Liefert die absolute Y-Position der oberen Kante des Schiebers.
 //
 // Bei einer horizontalen Leiste wird die X-Position der linken Kante geliefert.
-func (sb *Scrollbar) HandlePosition() float64 {
+func (sb *scrollbar) HandlePosition() float64 {
 	return sb.HandleMinPosition() + (sb.PositionFactor() * sb.HandleMoveableDistance())
 }
 
 // Setzt die absolute Y-Position der oberen Kante des Schiebers.
 //
 // Bei einer horizontalen Leiste wird die X-Position der linken Kante gesetzt.
-func (sb *Scrollbar) SetHandlePosition(pos float64) *Scrollbar {
+func (sb *scrollbar) SetHandlePosition(pos float64) *scrollbar {
 	offset := pos - sb.HandleMinPosition()
-	return sb.SetPositionFactor(offset / sb.HandleMoveableDistance())
+	return sb.SetCursorFactor(offset / sb.HandleMoveableDistance())
 }
 
 //--------------------------------------------------------------------------------
 // Widget-Interface
 //--------------------------------------------------------------------------------
 
-func (sb *Scrollbar) PreferredSize() (w, h float64) {
-	return sb.orientation.MainAndCrossToWidthAndHeight(-1, theme.Space*2)
+func (sb *scrollbar) PreferredSize() (w, h float64) {
+	return sb.orientation.MainAndCrossToWidthAndHeight(-1, theme.ScrollbarWidth)
 }
 
-func (sb *Scrollbar) HandleEvent(event evt.Event) {
+func (sb *scrollbar) HandleEvent(event evt.Event) {
 	switch ev := event.(type) {
 	case *evt.MouseMovedEvent:
-		if sb.IsVisible() {
-			sb.handleHovered = ev.IsOver(sb.handleArea)
+		sb.hovered = ev.IsOver(sb.area)
+		if ev.IsDraggingSource(sb) {
+			sb.SetHandlePosition(sb.orientation.MainAxis(ev.XY()) - sb.grabOffset)
+			sb.hovered = true
+			ev.Consume()
 		}
 	case *evt.ButtonEvent:
-		if ev.LeftPressedWithin(sb.handleArea) {
+		if ev.IsLeftSingleClickedOn(sb.handleArea) {
 			ev.StartDragging(sb)
-			sb.dragStartOffset = sb.orientation.MainAxis(ev.Pos()) - sb.HandlePosition()
-			sb.handleHovered = true
-		}
-	case *evt.DragEvent:
-		if ev.IsSource(sb) {
-			sb.SetHandlePosition(sb.orientation.MainAxis(ev.Pos()) - sb.dragStartOffset)
-			sb.handleHovered = true
-			ev.Consume()
-		}
-	case *evt.DropEvent:
-		if ev.IsSource(sb) {
-			ev.Consume()
-			sb.handleHovered = ev.IsOver(sb.handleArea)
+			sb.grabOffset = sb.orientation.MainAxis(ev.XY()) - sb.HandlePosition()
+			sb.hovered = true
+		} else if ev.IsLeftSingleClickedOn(sb.area) {
+			ev.StartDragging(sb)
+			sb.grabOffset = sb.HandleSize() / 2.0
+			sb.SetHandlePosition(sb.orientation.MainAxis(ev.XY()) - sb.grabOffset)
+			sb.hovered = true
+		} else if ev.IsDroppedOver(sb, sb.handleArea) {
+			sb.hovered = ev.Point.IsOver(sb.handleArea)
 		}
 	}
 }
 
-func (sb *Scrollbar) Draw(c *Canvas, area geo.Area) {
+func (sb *scrollbar) Draw(c *Canvas, area geo.Area) {
 	sb.area = area
-	sb.visibleSize = sb.orientation.MainAxis(area.Size())
 
-	if sb.visibleSize >= sb.totalSize {
-		return
+	if sb.hovered {
+		c.SetFillColor(theme.DarkGray.ScaleBrightness(1.2))
+	} else {
+		c.SetFillColor(theme.DarkGray)
 	}
 
-	sb.handleArea = area
+	c.FillRoundArea(area, theme.CornerRadius)
 
 	if sb.orientation.IsVertical() {
-		sb.handleArea.H = sb.HandleSize()
-		sb.handleArea.Y = sb.HandlePosition()
+		sb.handleArea = area.WithY(sb.HandlePosition()).WithHeight(sb.HandleSize())
 	} else {
-		sb.handleArea.W = sb.HandleSize()
-		sb.handleArea.X += sb.HandlePosition()
+		sb.handleArea = area.WithX(sb.HandlePosition()).WithWidth(sb.HandleSize())
 	}
 
-	if sb.handleHovered {
-		c.SetFillColor(theme.Blue.WithAlpha(0xa0))
+	if sb.hovered {
+		c.SetFillColor(theme.SecondaryBlue.ScaleBrightness(1.2))
 	} else {
-		c.SetFillColor(theme.Gray.WithAlpha(0x90))
+		c.SetFillColor(theme.SecondaryBlue)
 	}
 
 	c.FillRoundArea(sb.handleArea, theme.CornerRadius)

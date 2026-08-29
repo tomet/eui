@@ -2,7 +2,7 @@ package ui
 
 import (
 	"github.com/hajimehoshi/ebiten/v2"
-	"github.com/tomet/buttons/keys"
+	"github.com/tomet/eui/keys"
 )
 
 var (
@@ -62,6 +62,7 @@ var (
 		ebiten.KeyEnter:     keys.Return,
 		ebiten.KeyEscape:    keys.Escape,
 		ebiten.KeyBackspace: keys.Backspace,
+		ebiten.KeySpace:     keys.Space,
 		ebiten.KeyTab:       keys.Tab,
 
 		ebiten.KeyArrowUp:    keys.Up,
@@ -73,5 +74,9 @@ var (
 		ebiten.KeyPageDown: keys.PageDown,
 		ebiten.KeyHome:     keys.Home,
 		ebiten.KeyEnd:      keys.End,
+
+		ebiten.KeyPeriod: keys.Period,
+		ebiten.KeyMinus:  keys.Minus,
+		ebiten.KeyComma:  keys.Comma,
 	}
 )

@@ -1,12 +1,12 @@
 package ui
 
 import (
-	"github.com/tomet/buttons/clr"
-	"github.com/tomet/buttons/evt"
-	"github.com/tomet/buttons/fnt"
-	"github.com/tomet/buttons/geo"
-	"github.com/tomet/buttons/theme"
-	"github.com/tomet/buttons/utl"
+	"github.com/tomet/eui/clr"
+	"github.com/tomet/eui/evt"
+	"github.com/tomet/eui/fnt"
+	"github.com/tomet/eui/geo"
+	"github.com/tomet/eui/theme"
+	"github.com/tomet/eui/utl"
 )
 
 // Ein Label kann ein ein- oder mehrzeiliger Text sein.
@@ -44,7 +44,7 @@ func NewLabel(text string) *Label {
 
 // Die Ausrichtung des Textes.
 //
-// Default ist [github.com/tomet/buttons/geo.CenterLeft].
+// Default ist [github.com/tomet/eui/geo.CenterLeft].
 func (l *Label) SetAlign(align geo.Align) *Label {
 	l.align = align
 	return l
@@ -57,7 +57,7 @@ func (l *Label) SetText(fmtOrArg ...any) *Label {
 
 // Die Textfarbe des Labels.
 //
-// Default ist [github.com/tomet/buttons/theme.White].
+// Default ist [github.com/tomet/eui/theme.White].
 func (l *Label) SetFg(fgColor clr.Color) *Label {
 	l.fg = fgColor
 	return l
@@ -65,7 +65,7 @@ func (l *Label) SetFg(fgColor clr.Color) *Label {
 
 // Die Hintergrundfarbe des Labels.
 //
-// Default ist [github.com/tomet/buttons/clr.NoColor].
+// Default ist [github.com/tomet/eui/clr.NoColor].
 func (l *Label) SetBg(bgColor clr.Color) *Label {
 	l.bg = bgColor
 	return l
@@ -73,7 +73,7 @@ func (l *Label) SetBg(bgColor clr.Color) *Label {
 
 // Die Schrift des Labels.
 //
-// Default ist [github.com/tomet/buttons/theme.Font].
+// Default ist [github.com/tomet/eui/theme.Font].
 func (l *Label) SetFont(font *fnt.Font) *Label {
 	l.font = font
 	return l

@@ -1,9 +1,9 @@
 package dlg
 
 import (
-	"github.com/tomet/buttons/keys"
-	"github.com/tomet/buttons/ui"
-	"github.com/tomet/buttons/utl"
+	"github.com/tomet/eui/keys"
+	"github.com/tomet/eui/ui"
+	"github.com/tomet/eui/utl"
 )
 
 func Confirm(actionText string, fmtOrArg ...any) bool {

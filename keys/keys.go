@@ -71,6 +71,9 @@ const (
 
 	Tab
 	Space
+	Comma
+	Minus
+	Period
 	
 	// Die Pfeiltasten
 	Left

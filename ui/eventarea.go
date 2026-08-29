@@ -1,26 +1,44 @@
 package ui
 
 import (
-	"github.com/tomet/buttons/evt"
-	"github.com/tomet/buttons/geo"
-	"github.com/tomet/buttons/keys"
-	"github.com/tomet/buttons/utl"
+	"slices"
+
+	"github.com/tomet/eui/evt"
+	"github.com/tomet/eui/geo"
+	"github.com/tomet/eui/keys"
 )
 
 // Ist ein unsichtbarer Bereich, der nur dazu dient,
 // Events zu behandeln (z.B. [EventArea.OnWindowClose]) oder
 // aktuelle Einstellungs-Events zu beantworten ([EventArea.SetWindowCloseable]).
+//
+// Ausserdem verwaltet [EventArea] die aktuelle Fokus-Reihenfolge und liefert an
+// [Window.FocusedWidget] das aktuell fokussierte Widget.
 type EventArea struct {
 	// ist per Default nil.
-	Keymap keys.Keymap
-	
+	KeyMap keys.KeyMap
+
 	child Widget
 	area  geo.Area
 
-	windowCloseable bool
-	windowTitle     string
+	title      string
+	titleIsSet bool
 
+	closeable      bool
+	closeableIsSet bool
+
+	mapped  bool
+	added   bool
+	started bool
+
+	focusOrder []Widget
+	focusIndex int
+
+	onAdded       func()
+	onRemoved     func()
 	onWindowClose func()
+	onUpdate      func()
+	onStartup     func()
 }
 
 // Erzeugt ein EventArea, welches den gesamten, verfügbaren Bereich ausfüllt.
@@ -36,8 +54,8 @@ func (ea *EventArea) Area() geo.Area {
 	return ea.area
 }
 
-func (ea *EventArea) SetKeymap(km keys.Keymap) *EventArea {
-	ea.Keymap = km
+func (ea *EventArea) SetKeyMap(km keys.KeyMap) *EventArea {
+	ea.KeyMap = km
 	return ea
 }
 
@@ -45,18 +63,6 @@ func (ea *EventArea) SetKeymap(km keys.Keymap) *EventArea {
 // Child-Widget.
 func (ea *EventArea) SetChild(child Widget) *EventArea {
 	ea.child = child
-	return ea
-}
-
-// Ist das Window schließbar und der Close-Button in der Titelleiste aktiviert?
-func (ea *EventArea) SetWindowCloseable(closeable bool) *EventArea {
-	ea.windowCloseable = closeable
-	return ea
-}
-
-// Der Titel des Fensters.
-func (ea *EventArea) SetWindowTitle(fmtOrArg ...any) *EventArea {
-	ea.windowTitle = utl.FmtOrToStr(fmtOrArg)
 	return ea
 }
 
@@ -75,6 +81,89 @@ func (ea *EventArea) OnWindowClose(cb func()) *EventArea {
 	return ea
 }
 
+// Wird für jeden Update-Cycle einmal aufgerufen (entspricht ungefähr einem Frame, also 1/60 Sekunde).
+func (ea *EventArea) OnUpdate(cb func()) *EventArea {
+	ea.onUpdate = cb
+	return ea
+}
+
+// Wird genau einmal nach dem Programmstart aufgerufen.
+//
+// Der Aufruf erfolgt, NACHDEM das EventArea gemappt ist (also einmal gezeichnet wurde).
+// So können Funktionen, welche auf die Größe eines Widgets angewiesen sind, verwendet werden.
+func (ea *EventArea) OnStartup(cb func()) *EventArea {
+	ea.onStartup = cb
+	return ea
+}
+
+func (ea *EventArea) OnAdded(cb func()) *EventArea {
+	ea.onAdded = cb
+	return ea
+}
+
+func (ea *EventArea) OnRemoved(cb func()) *EventArea {
+	ea.onRemoved = cb
+	return ea
+}
+
+//--------------------------------------------------------------------------------
+// Window-Config
+//--------------------------------------------------------------------------------
+
+func (ea *EventArea) SetWindowTitle(title string) *EventArea {
+	ea.title = title
+	ea.titleIsSet = true
+	return ea
+}
+
+func (ea *EventArea) SetWindowCloseable(closeable bool) *EventArea {
+	ea.closeable = closeable
+	ea.closeableIsSet = true
+	return ea
+}
+
+//--------------------------------------------------------------------------------
+// Focus
+//--------------------------------------------------------------------------------
+
+// Setzt die Focus-Reihefolge.
+func (ea *EventArea) SetFocusOrder(widgets ...Widget) *EventArea {
+	ea.focusOrder = widgets
+	return ea
+}
+
+func (ea *EventArea) focusedWidget() Widget {
+	if len(ea.focusOrder) == 0 {
+		return nil
+	}
+
+	if ea.focusIndex >= 0 && ea.focusIndex < len(ea.focusOrder) {
+		return ea.focusOrder[ea.focusIndex]
+	}
+
+	return nil
+}
+
+func (ea *EventArea) changeFocus(newIndex int) {
+	if len(ea.focusOrder) == 0 {
+		return
+	}
+
+	if newIndex < 0 {
+		newIndex = len(ea.focusOrder) - 1
+	} else if newIndex >= len(ea.focusOrder) {
+		newIndex = 0
+	}
+
+	ea.focusIndex = newIndex
+
+	if ea.child != nil {
+		ea.child.HandleEvent(&evt.FocusChangedEvent{
+			Target: ea.focusOrder[newIndex],
+		})
+	}
+}
+
 //--------------------------------------------------------------------------------
 // Widget-Interface
 //--------------------------------------------------------------------------------
@@ -91,6 +180,7 @@ func (ea *EventArea) Draw(c *Canvas, area geo.Area) {
 	if ea.child != nil {
 		ea.child.Draw(c, area)
 	}
+	ea.mapped = true
 }
 
 func (ea *EventArea) HandleEvent(event evt.Event) {
@@ -103,18 +193,63 @@ func (ea *EventArea) HandleEvent(event evt.Event) {
 	}
 
 	switch ev := event.(type) {
-	case *evt.WindowConfigEvent:
-		ev.Title = ea.windowTitle
-		ev.Closeable = ea.windowCloseable
+	case *evt.GetFocusedWidgetEvent:
+		ev.FocusedWidget = ea.focusedWidget()
 		ev.Consume()
 		return
+	case *evt.FocusRequestEvent:
+		if len(ea.focusOrder) == 0 {
+			ev.Consume()
+			return
+		}
+
+		switch ev.Target {
+		case evt.FocusNext:
+			ea.changeFocus(ea.focusIndex + 1)
+		case evt.FocusPrev:
+			ea.changeFocus(ea.focusIndex - 1)
+		case evt.FocusFirst:
+			ea.changeFocus(0)
+		case evt.FocusLast:
+			ea.changeFocus(len(ea.focusOrder) - 1)
+		default:
+			ea.changeFocus(slices.Index(ea.focusOrder, ev.Target.(Widget)))
+		}
+	case *evt.UpdateEvent:
+		if ea.titleIsSet {
+			Win.title = ea.title
+		}
+		if ea.closeableIsSet {
+			Win.closeable = ea.closeable
+		}
+		if ea.mapped {
+			if !ea.started && ea.onStartup != nil {
+				ea.onStartup()
+				ea.started = true
+			}
+			if ea.onUpdate != nil {
+				ea.onUpdate()
+				ev.Consume()
+			}
+		}
 	case *evt.WindowCloseEvent:
 		if ea.onWindowClose != nil {
-			ea.onWindowClose()
 			ev.Consume()
+			ea.onWindowClose()
 		}
 	case *evt.ShortcutEvent:
-		if ea.Keymap.Invoke(ev.Key) {
+		if len(ea.focusOrder) > 0 {
+			if ev.Key == keys.Tab {
+				ea.changeFocus(ea.focusIndex + 1)
+				ev.Consume()
+				return
+			} else if ev.Key == keys.Tab.WithShift() {
+				ea.changeFocus(ea.focusIndex - 1)
+				ev.Consume()
+				return
+			}
+		}
+		if ea.KeyMap.Invoke(ev.Key) {
 			ev.Consume()
 		}
 	}

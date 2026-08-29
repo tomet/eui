@@ -1,6 +1,6 @@
 package dlg
 
-import "github.com/tomet/buttons/keys"
+import "github.com/tomet/eui/keys"
 
 var (
 	nextActionId = 0

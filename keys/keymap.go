@@ -1,31 +1,31 @@
 package keys
 
-type Keymap map[Key]func()
+type KeyMap map[Key]func()
 
-func NewKeymap() Keymap {
-	return make(Keymap)
+func NewKeymap() KeyMap {
+	return make(KeyMap)
 }
 
-func (km Keymap) Put(key Key, cb func()) Keymap {
+func (km KeyMap) Put(key Key, cb func()) KeyMap {
 	km[key] = cb
 	return km
 }
 
-func (km Keymap) Contains(key Key) bool {
+func (km KeyMap) Contains(key Key) bool {
 	_, found := km[key]
 	return found
 }
 
-func (km Keymap) Remove(key Key) Keymap {
+func (km KeyMap) Remove(key Key) KeyMap {
 	delete(km, key)
 	return km
 }
 
-func (km Keymap) Get(key Key) func() {
+func (km KeyMap) Get(key Key) func() {
 	return km[key]
 }
 
-func (km Keymap) Invoke(key Key) (invoked bool) {
+func (km KeyMap) Invoke(key Key) (invoked bool) {
 	if km == nil {
 		return false
 	}
@@ -39,18 +39,18 @@ func (km Keymap) Invoke(key Key) (invoked bool) {
 	return true
 }
 
-func (km Keymap) PutFrom(other Keymap) Keymap {
+func (km KeyMap) PutFrom(other KeyMap) KeyMap {
 	for key, cb := range other {
 		km[key] = cb
 	}
 	return km
 }
 
-func (km Keymap) ReplaceWith(other Keymap) Keymap {
+func (km KeyMap) ReplaceWith(other KeyMap) KeyMap {
 	return km.Clear().PutFrom(other)
 }
 
-func (km Keymap) Clear() Keymap {
+func (km KeyMap) Clear() KeyMap {
 	clear(km)
 	return km
 }

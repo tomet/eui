@@ -3,8 +3,8 @@ package evt
 import (
 	"fmt"
 
-	"github.com/tomet/buttons/geo"
-	"github.com/tomet/buttons/keys"
+	"github.com/tomet/eui/geo"
+	"github.com/tomet/eui/keys"
 )
 
 //--------------------------------------------------------------------------------
@@ -13,13 +13,22 @@ import (
 
 type MouseMovedEvent struct {
 	// die aktuelle Mauszeiger-Position
-	X, Y     float64
+	geo.Point
+
+	// Die Quelle des Drag-Events. Ist normalerweise
+	// das Widget, welches den Left-Click behandelt und das
+	// Dragging ausgelöst hat ([ButtonEvent.StartDragging]).
+	DragSource any
+	// die Maus-Position, an der die Drag-Operation gestartet wurde.
+	DragStart geo.Point
+
 	// der Tip-Text welcher für die aktuelle
 	// Mauszeiger-Position angezeigt werden soll.
-	Tip      string
+	Tip string
 	// der Shortcut, welcher für die aktuelle
 	// Mauszeiger-Position neben dem Tip-Text angezeigt werden soll.
 	Shortcut keys.Key
+
 	consumed bool
 }
 
@@ -27,20 +36,16 @@ func (e *MouseMovedEvent) IsConsumed() bool {
 	return e.consumed
 }
 
+func (e *MouseMovedEvent) IsDraggingSource(widget any) bool {
+	return e.DragSource == widget
+}
+
 func (e *MouseMovedEvent) Consume() {
 	e.consumed = true
 }
 
-func (e *MouseMovedEvent) Pos() (x, y float64) {
-	return e.X, e.Y
-}
-
-func (e *MouseMovedEvent) IsOver(area geo.Area) bool {
-	return area.ContainsPoint(e.X, e.Y)
-}
-
 func (e *MouseMovedEvent) String() string {
-	return fmt.Sprintf("MouseMoved to X=%.f Y=%.f Shortcut=%s Tip=%q", e.X, e.Y, e.Shortcut, e.Tip)
+	return fmt.Sprintf("MouseMoved Point=%s DragSource=%v Shortcut=%s Tip=%q", e.Point, e.DragSource, e.Shortcut, e.Tip)
 }
 
 //--------------------------------------------------------------------------------
@@ -49,10 +54,11 @@ func (e *MouseMovedEvent) String() string {
 
 type MouseWheelEvent struct {
 	// die Mauszeiger-Position während des drehens des Mausrandes
-	X, Y     float64
+	geo.Point
+	
 	// wie weit wurde das Mausrad in X- und/oder Y-Richtung gedreht
-	XOffset  float64
-	YOffset  float64
+	Offset geo.Point
+	
 	consumed bool
 }
 
@@ -64,34 +70,37 @@ func (e *MouseWheelEvent) Consume() {
 	e.consumed = true
 }
 
-func (e *MouseWheelEvent) Pos() (x, y float64) {
-	return e.X, e.Y
-}
-
-func (e *MouseWheelEvent) IsOver(area geo.Area) bool {
-	return area.ContainsPoint(e.X, e.Y)
-}
-
 func (e *MouseWheelEvent) String() string {
-	return fmt.Sprintf("MouseWheel at X=%.f Y=%.f  XOffset=%.f YOffset=%.f", e.X, e.Y, e.XOffset, e.YOffset)
+	return fmt.Sprintf("MouseWheel Point=%s Offset=%s", e.Point, e.Offset)
 }
 
 //--------------------------------------------------------------------------------
 // ButtonEvent
 //--------------------------------------------------------------------------------
 
-// Maustasten Event: Pressed, Released, Left, Right
+// Wird bei jedem Press und jedem Release eines Maus-Buttons ausgelöst.
+//
+// [ButtonEvent] behandelt Klicks (Single/Double/Trippe), Releases
 type ButtonEvent struct {
-	X, Y      float64
+	// aktuelle die Position der Maus. Ist vor allem für Release-Events
+	// wichtig.
+	geo.Point
+
+	// enthält die Klick-Positionen für Single/Double/Tripple-Clicks
+	Clicks []geo.Point
+
 	// die Modifier-Tasten, die im Moment des Drückens/Loslassens
 	// der Maustaste gedrückt waren
 	Modifiers keys.Modifiers
 	// Pressed oder Released
-	State     ButtonState
+	State ButtonState
 	// LeftButton oder RightButton
-	Button    MouseButton
-
-	dragSource any
+	Button MouseButton
+	
+	// Das Widget, welches den Dragging-Vorgang gestartet hat
+	DragSource any
+	// Die Position, an der der Dragging-Vorgang gestartet wurde.
+	DragStart geo.Point
 
 	consumed bool
 }
@@ -104,8 +113,11 @@ func (be *ButtonEvent) Consume() {
 	be.consumed = true
 }
 
-func (be *ButtonEvent) Pos() (x, y float64) {
-	return be.X, be.Y
+func (be *ButtonEvent) Click(number int) geo.Point {
+	if number < 1 || number > len(be.Clicks) {
+		return geo.NoPoint
+	}
+	return be.Clicks[number-1]
 }
 
 func (be *ButtonEvent) IsLeft() bool {
@@ -116,6 +128,7 @@ func (be *ButtonEvent) IsRight() bool {
 	return be.Button == RightButton
 }
 
+
 func (be *ButtonEvent) IsPressed() bool {
 	return be.State == Pressed
 }
@@ -124,117 +137,90 @@ func (be *ButtonEvent) IsReleased() bool {
 	return be.State == Released
 }
 
-func (be *ButtonEvent) LeftPressedWithin(area geo.Area) bool {
-	return be.IsLeft() && be.IsPressed() && be.IsOver(area)
+func (be *ButtonEvent) IsSingleClick() bool {
+	return be.IsPressed() && len(be.Clicks) == 1
+}
+
+func (be *ButtonEvent) IsDoubleClick() bool {
+	return be.IsPressed() && len(be.Clicks) == 2
+}
+
+func (be *ButtonEvent) IsTrippleClick() bool {
+	return be.IsPressed() && len(be.Clicks) == 3
+}
+
+func (be *ButtonEvent) IsLeftSingleClickedOn(area geo.Area) bool {
+	return be.IsLeft() && be.IsSingleClick() && be.IsClickedOn(area)
+}
+
+func (be *ButtonEvent) IsRightClickedWithin(area geo.Area) bool {
+	return be.IsRight() && be.IsSingleClick() && be.IsClickedOn(area)
+}
+
+func (be *ButtonEvent) IsLeftDoubleClickedWithin(area geo.Area) bool {
+	return be.IsLeft() && be.IsDoubleClick() && be.IsClickedOn(area)
+}
+
+func (be *ButtonEvent) IsLeftTrippleClickedWithin(area geo.Area) bool {
+	return be.IsLeft() && be.IsTrippleClick() && be.IsClickedOn(area)
+}
+
+func (be *ButtonEvent) IsDroppedOver(targetWidget any, area geo.Area) bool {
+	return be.IsReleased() && be.IsLeft() && be.IsDragSource(targetWidget) && be.Point.IsOver(area)
 }
 
 // Startet eine Drag/Drop-Aktion.
-// 
-// Also `source` wird normalerweise das Widget, welches StartDragging
-// aufruft, angegeben.
-func (be *ButtonEvent) StartDragging(source any) *ButtonEvent {
+//
+// Also `source` wird normalerweise das Widget, welches den Drag-Vorgang startet
+// angegeben.
+func (be *ButtonEvent) StartDragging(sourceWidget any) *ButtonEvent {
 	if be.IsLeft() {
 		be.consumed = true
-		be.dragSource = source
+		be.DragSource = sourceWidget
 	}
 	return be
 }
 
-func (be *ButtonEvent) DragSource() any {
-	return be.dragSource
+func (be *ButtonEvent) IsDragSource(widget any) bool {
+	return be.DragSource == widget
 }
 
-func (be *ButtonEvent) IsDraggingStarted() bool {
-	return be.dragSource != nil
+func (be *ButtonEvent) IsDragging() bool {
+	return be.DragSource != nil
 }
 
-// Befindet sich der Mauszeiger über der `area`.
-func (be *ButtonEvent) IsOver(area geo.Area) bool {
-	return area.ContainsPoint(be.Pos())
+func (be *ButtonEvent) IsDroppedOn(area geo.Area) bool {
+	return be.IsLeft() && be.IsReleased() && be.Point.IsOver(area)
+}
+
+func (be *ButtonEvent) IsClickedOn(area geo.Area) bool {
+	for _, click := range be.Clicks {
+		if !click.IsOver(area) {
+			return false
+		}
+	}
+	return true
 }
 
 func (be *ButtonEvent) String() string {
-	return fmt.Sprintf("%s %s X=%.f Y=%.f", be.Button, be.State, be.X, be.Y)
-}
+	s := fmt.Sprintf("Button=%s Modifiers=%s State=%s", be.Button, be.Modifiers, be.State)
 
-//--------------------------------------------------------------------------------
-// DragEvent
-//--------------------------------------------------------------------------------
+	if be.DragSource != nil {
+		s += fmt.Sprintf(" DragSource=%T", be.DragSource)
+	}
 
-type DragEvent struct {
-	// die Position, an der die Maustaste niedergedrückt wurde.
-	StartX, StartY float64
-	// die aktuelle Position des Mauszeigers; also
-	// während die Maustaste noch immer gedrückt ist
-	X, Y           float64
-	// ein Zeiger auf die Quelle des Drag-Events.
-	// Ist normalerweise ein Zeiger auf ein Widget.
-	Source         any
+	if len(be.Clicks) > 0 {
+		s += fmt.Sprintf(" Click(1)=%s", be.Click(1))
 
-	consumed bool
-}
+	}
+	if len(be.Clicks) >= 2 {
+		s += fmt.Sprintf(" Click(2)=%s", be.Click(2))
+	}
+	if len(be.Clicks) >= 3 {
+		s += fmt.Sprintf(" Click(3)=%s", be.Click(3))
+	}
 
-func (e *DragEvent) Pos() (x, y float64) {
-	return e.X, e.Y
-}
-
-func (e *DragEvent) StartPos() (x, y float64) {
-	return e.StartX, e.StartY
-}
-
-func (e *DragEvent) Consume() {
-	e.consumed = true
-}
-
-func (e *DragEvent) IsConsumed() bool {
-	return e.consumed
-}
-
-func (e *DragEvent) IsSource(source any) bool {
-	return e.Source == source
-}
-
-func (e *DragEvent) IsOver(area geo.Area) bool {
-	return area.ContainsPoint(e.X, e.Y)
-}
-
-//--------------------------------------------------------------------------------
-// DropEvent
-//--------------------------------------------------------------------------------
-
-type DropEvent struct {
-	// die Position, an der die Maustaste gedrückt wurde
-	StartX, StartY float64
-	// die Position, an der die Maustaste losgelassen wurde
-	X, Y           float64
-	// ein Zeiger auf die Quelle des Drop-Events
-	Source         any
-
-	consumed bool
-}
-
-func (e *DropEvent) Pos() (x, y float64) {
-	return e.X, e.Y
-}
-
-func (e *DropEvent) StartPos() (x, y float64) {
-	return e.StartX, e.StartY
-}
-
-func (e *DropEvent) Consume() {
-	e.consumed = true
-}
-
-func (e *DropEvent) IsConsumed() bool {
-	return e.consumed
-}
-
-func (e *DropEvent) IsSource(source any) bool {
-	return e.Source == source
-}
-
-func (ev *DropEvent) IsOver(area geo.Area) bool {
-	return area.ContainsPoint(ev.X, ev.Y)
+	return s
 }
 
 //--------------------------------------------------------------------------------
@@ -256,82 +242,6 @@ func (e *ShortcutEvent) Consume() {
 
 func (e *ShortcutEvent) String() string {
 	return fmt.Sprintf("Shortcut Pressed: %s", e.Key)
-}
-
-//--------------------------------------------------------------------------------
-// ClickEvent
-//--------------------------------------------------------------------------------
-
-// Wird nach dem Loslassen einer Maustaste ausgelöst.
-//
-// Es wird die Position beim Drücken UND die Position beim Loslassen
-// der Taste aufgezeichnet.
-//
-// Es gibt Single- und Double-Klicks.
-type ClickEvent struct {
-	// die Position beim Drücken und beim Loslassen
-	// der Maustasten bestimmen den Bereich des Klicks.
-	geo.Area
-	// die Modifier-Tasten, die beim Loslassen der Maustaste
-	// gedrückt waren
-	Modifiers keys.Modifiers
-	// LeftButton oder RightButton
-	Button    MouseButton
-	// die Anzahl der Klicks (1 oder 2).
-	Clicks    int
-	
-	consumed  bool
-}
-
-func (e *ClickEvent) IsConsumed() bool {
-	return e.consumed
-}
-
-func (e *ClickEvent) Consume() {
-	e.consumed = true
-}
-
-func (e *ClickEvent) IsLeft() bool {
-	return e.Button == LeftButton
-}
-
-func (e *ClickEvent) IsRight() bool {
-	return e.Button == RightButton
-}
-
-func (e *ClickEvent) IsDouble() bool {
-	return e.Clicks == 2
-}
-
-func (e *ClickEvent) IsSingle() bool {
-	return e.Clicks == 1
-}
-
-func (e *ClickEvent) IsPressed() bool {
-	return e.Clicks == 0
-}
-
-func (e *ClickEvent) LeftClickedWithin(area geo.Area) bool {
-	return e.IsLeft() && e.IsSingle() && e.IsOver(area)
-}
-
-func (e *ClickEvent) LeftDoubleClickedWithin(area geo.Area) bool {
-	return e.IsLeft() && e.IsDouble() && e.IsOver(area)
-}
-
-func (e *ClickEvent) RightClickedWithin(area geo.Area) bool {
-	return e.IsRight() && e.IsSingle() && e.IsOver(area)
-}
-
-func (e *ClickEvent) IsOver(area geo.Area) bool {
-	return area.ContainsArea(e.Area)
-}
-
-func (e *ClickEvent) String() string {
-	if e.IsDouble() {
-		return fmt.Sprintf("%s DoubleClicked %s", e.Button, e.Area)
-	}
-	return fmt.Sprintf("%s Clicked %s", e.Button, e.Area)
 }
 
 //--------------------------------------------------------------------------------
@@ -382,28 +292,142 @@ func (c *WindowCloseEvent) String() string {
 }
 
 //--------------------------------------------------------------------------------
-// WindowConfigure
+// UpdateEvent
 //--------------------------------------------------------------------------------
 
-type WindowConfigEvent struct {
-	// bestimmt den aktuellen Fenstertitel
-	// ein leerer String ändert den Fenstertitel NICHT
-	Title     string
-	// soll das Fenster aktuell durch den Close-Button der
-	// Titelleiste bzw. durch den Window-Manager schließbar sein?
-	Closeable bool
-	
-	consumed  bool
+// Wird beim jedem Update-Aufruf des ebiten-Game-Objekts ausgelöst.
+//
+// Somit wird das Event ca. 60 mal pro Sekunde ausgelöst.
+type UpdateEvent struct {
+	consumed bool
 }
 
-func (c *WindowConfigEvent) IsConsumed() bool {
+func (c *UpdateEvent) IsConsumed() bool {
 	return c.consumed
 }
 
-func (c *WindowConfigEvent) Consume() {
+func (c *UpdateEvent) Consume() {
 	c.consumed = true
 }
 
-func (c *WindowConfigEvent) String() string {
-	return fmt.Sprintf("WindowConfig Title=%q Closeable=%v", c.Title, c.Closeable)
+func (c *UpdateEvent) String() string {
+	return "UpdateEvent"
+}
+
+//--------------------------------------------------------------------------------
+// FocusRequestEvent
+//--------------------------------------------------------------------------------
+
+// Soll KEIN konkretes Widget, sondern ein Widget an einer bestimmten Position im
+// der Fokus-Reihenfolge ([EventArea.SetFocusOrder]) den Focus erhalten, sind einige
+// symbolische [FocusTarget]'s definieret: [FocusFirst], [FocusLast], [FocusNext] und
+// [FocusPrev].
+type FocusTarget any
+
+var (
+	// Das erste Widget in der Focus-Reihenfolge fokusieren
+	FocusFirst = FocusTarget(&struct{}{})
+	// Das letzte Widget in der Focus-Reihenfolge fokusieren
+	FocusLast = FocusTarget(&struct{}{})
+	// Das nächste Widget in der Focus-Reihenfolge fokusieren
+	FocusNext = FocusTarget(&struct{}{})
+	// Das vorige Widget in der Focus-Reihenfolge fokusieren
+	FocusPrev = FocusTarget(&struct{}{})
+)
+
+// Wird von [github.com/tomet/eui/ui.Window] ausgelöst, wenn ein Widget den
+// Focus anfordert oder [github.com/tomet/eui/ui.Window.FocusNext], usw. aufgerufen wurde.
+//
+// Wird normalerweise von [github.com/tomet/eui/ui.EventArea] verwendet, da dieses
+// Widget für die Focus-Verwaltung zuständig ist.
+type FocusRequestEvent struct {
+	consumed bool
+
+	// Muß leider `any` und nicht ui.Widget sein,
+	// um eine zyklische Abhängigkeit von [github.com/tomet/eui/ui] zu verhindern!
+	Target FocusTarget
+}
+
+func (e *FocusRequestEvent) IsConsumed() bool {
+	return e.consumed
+}
+
+func (e *FocusRequestEvent) Consume() {
+	e.consumed = true
+}
+
+func (e *FocusRequestEvent) String() string {
+	switch e.Target {
+	case FocusNext:
+		return "FocusRequest Next"
+	case FocusPrev:
+		return "FocusRequest Prev"
+	case FocusFirst:
+		return "FocusRequest First"
+	case FocusLast:
+		return "FocusRequest Last"
+	default:
+		return fmt.Sprintf("FocusRequest Target=%v", e.Target)
+	}
+}
+
+//--------------------------------------------------------------------------------
+// FocusChangedEvent
+//--------------------------------------------------------------------------------
+
+// Wird vom [github.com/tomet/button/ui.EventArea] ausgesandt, wenn sich
+// das focusierte Widget (=`Target`) verändert.
+type FocusChangedEvent struct {
+	// Muß leider `any` und nicht ui.Widget sein, da sonst
+	// eine zyklische Abhängigkeit zu `ui` entsteht!
+	Target any
+}
+
+// Prüft, ob `widget` focusiert ist.
+//
+// Muß leider `any` sein, da sonst eine zyklische Abhängigkeit
+// zu `ui` entsteht!
+func (e *FocusChangedEvent) IsFocused(widget any) bool {
+	return e.Target == widget
+}
+
+// Liefert IMMER false, da auch Widget's, welche den Focus verloren
+// haben benachrichtigt werden müssen.
+func (e *FocusChangedEvent) IsConsumed() bool {
+	return false
+}
+
+// Hat keine Funktion (siehe [FocusChangedEvent.IsConsumed]).
+func (e *FocusChangedEvent) Consume() {
+}
+
+func (e *FocusChangedEvent) String() string {
+	return fmt.Sprintf("FocusChanged Target=%v", e.Target)
+}
+
+//--------------------------------------------------------------------------------
+// GetFocusedWidget
+//--------------------------------------------------------------------------------
+
+// Wird von [github.com/tomet/eui/ui.Window.FocusedWidget] verwendet
+// um das aktuell fokusierte Widget zu finden.
+//
+// Dieses Event wird dann von [github.com/tomet/eui/ui.EventArea] beantwortet,
+// das dieses Widget für die Focus-Verwaltung zuständig ist.
+type GetFocusedWidgetEvent struct {
+	FocusedWidget any
+
+	consumed bool
+}
+
+func (e *GetFocusedWidgetEvent) Consume() {
+	e.consumed = true
+}
+
+func (e *GetFocusedWidgetEvent) IsConsumed() bool {
+	return e.consumed
+}
+
+func (e *GetFocusedWidgetEvent) String() string {
+	return fmt.Sprintf("GetFocusedWidget FocusedWidget=%v", e.FocusedWidget)
 }

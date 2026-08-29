@@ -6,10 +6,14 @@ import (
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/inpututil"
 
-	"github.com/tomet/buttons/evt"
-	"github.com/tomet/buttons/geo"
-	"github.com/tomet/buttons/keys"
-	"github.com/tomet/buttons/clr"
+	"github.com/tomet/eui/clr"
+	"github.com/tomet/eui/evt"
+	"github.com/tomet/eui/geo"
+	"github.com/tomet/eui/keys"
+)
+
+const (
+	doubleClickDuration = time.Millisecond * 200
 )
 
 type game struct {
@@ -17,13 +21,18 @@ type game struct {
 	frameIdx         int // 0 bis 59 (60 Frames/Sekunde)
 	lastDevicesState inputDevicesState
 
+	clickTime   time.Time
+	clickButton evt.MouseButton
+	clicks      []geo.Point
+
 	dragSource any
-	dragStartX float64
-	dragStartY float64
+	dragStart geo.Point
 
 	modifieres     keys.Modifiers
 	pressedKeys    []ebiten.Key
 	repeatTimeouts map[ebiten.Key]time.Time
+
+	subKeyMap keys.KeyMap
 }
 
 type inputDevicesState struct {
@@ -33,10 +42,16 @@ type inputDevicesState struct {
 }
 
 func newGame() *game {
-	return &game{
+	g := &game{
 		fadeIn:         0xff,
 		repeatTimeouts: make(map[ebiten.Key]time.Time),
 	}
+
+	keys.ChainFunc = func(km keys.KeyMap) {
+		g.subKeyMap = km
+	}
+
+	return g
 }
 
 //--------------------------------------------------------------------------------
@@ -55,6 +70,21 @@ func (g *game) Layout(winW, winH int) (w, h int) {
 func (g *game) Update() error {
 	lastDevicesState := g.lastDevicesState
 	devicesState := inputDevicesState{}
+
+	// --- Close-Button gedrückt ---
+
+	if Win.closeable {
+		if ebiten.IsWindowBeingClosed() || (Win.titleBar != nil && Win.titleBar.closeClicked) {
+			if Win.titleBar != nil {
+				Win.titleBar.closeClicked = false
+			}
+			ev := &evt.WindowCloseEvent{}
+			App.fireEvent(ev)
+			if !ev.IsConsumed() {
+				App.quit = true
+			}
+		}
+	}
 
 	// --- Shortcuts ---
 
@@ -79,6 +109,8 @@ func (g *game) Update() error {
 		}
 	}
 
+	shortcutConsumed := false
+
 	for _, ek := range pressedKeys {
 		firePressEvent := false
 
@@ -95,45 +127,68 @@ func (g *game) Update() error {
 		if firePressEvent {
 			if k, found := keysmap[ek]; found {
 				k = k.WithModifiers(modifiers)
-				App.fireEvent(&evt.ShortcutEvent{Key: k})
+
+				if g.subKeyMap != nil {
+					cmd := g.subKeyMap[k]
+					g.subKeyMap = nil
+					if cmd != nil {
+						cmd()
+					}
+					shortcutConsumed = true
+				} else {
+					shortcutEv := &evt.ShortcutEvent{Key: k}
+
+					if widget := Win.FocusedWidget(); widget != nil {
+						widget.HandleEvent(shortcutEv)
+						if !shortcutEv.IsConsumed() {
+							App.fireEvent(shortcutEv)
+						}
+					} else {
+						App.fireEvent(shortcutEv)
+					}
+					shortcutConsumed = shortcutEv.IsConsumed()
+				}
 			}
 		}
 	}
 
 	// --- Input ---
 
-	for _, char := range ebiten.AppendInputChars(nil) {
-		App.fireEvent(&evt.InputEvent{Char: char})
+	inputChars := ebiten.AppendInputChars(nil)
+
+	if !shortcutConsumed && !modifiers.Ctrl() && !modifiers.Alt() {
+		for _, char := range inputChars {
+			inputEv := &evt.InputEvent{Char: char}
+			if widget := Win.FocusedWidget(); widget != nil {
+				widget.HandleEvent(inputEv)
+				if !inputEv.IsConsumed() {
+					App.fireEvent(inputEv)
+				}
+			} else {
+				App.fireEvent(inputEv)
+			}
+		}
 	}
 
 	// --- Maus-Position ---
 
 	devicesState.mouseX, devicesState.mouseY = ebiten.CursorPosition()
-	mouseX := float64(devicesState.mouseX)
-	mouseY := float64(devicesState.mouseY)
+	mousePoint := geo.Point{float64(devicesState.mouseX), float64(devicesState.mouseY)}
 
 	// falls sich die Maus bewegt hat oder alle 10 Frames eine MausMovedEvent oder
 	// DragEvent auslösen
 	//
 	// Ist für Tooltips und Hover-Effekte wichtig!
 	if g.frameIdx%10 == 0 || lastDevicesState.mouseX != devicesState.mouseX || lastDevicesState.mouseY != devicesState.mouseY {
-		if g.dragSource != nil {
-			App.fireEvent(&evt.DragEvent{
-				StartX: g.dragStartX,
-				StartY: g.dragStartY,
-				X:      mouseX,
-				Y:      mouseY,
-				Source: g.dragSource,
-			})
-		} else {
-			ev := &evt.MouseMovedEvent{
-				X: mouseX,
-				Y: mouseY,
-			}
-			App.fireEvent(ev)
-			Win.tipBar.tip = ev.Tip
-			Win.tipBar.shortcut = ev.Shortcut
+		movedEv := &evt.MouseMovedEvent{
+			Point:      mousePoint,
+			DragStart:  g.dragStart,
+			DragSource: g.dragSource,
 		}
+		App.fireEvent(movedEv)
+
+		Win.tipBar.tip = movedEv.Tip
+		Win.tipBar.shortcut = movedEv.Shortcut
 	}
 
 	// --- Maus-Buttons ---
@@ -150,67 +205,88 @@ func (g *game) Update() error {
 
 	// Linker Maus-Button
 	if lastDevicesState.leftButtonState != devicesState.leftButtonState {
-		if g.dragSource != nil && devicesState.leftButtonState.IsReleased() {
-			App.fireEvent(&evt.DropEvent{
-				StartX: g.dragStartX,
-				StartY: g.dragStartY,
-				X:      mouseX,
-				Y:      mouseY,
-				Source: g.dragSource,
-			})
-			g.dragSource = nil
+		btnEv := &evt.ButtonEvent{
+			Point:      mousePoint,
+			Modifiers:  modifiers,
+			Button:     evt.LeftButton,
+			State:      devicesState.leftButtonState,
+		}
+
+		if btnEv.IsPressed() {
+			if g.clickTime.After(time.Now().Add(-doubleClickDuration)) {
+				if len(g.clicks) < 3 {
+					g.clicks = append(g.clicks, mousePoint)
+				}
+			} else {
+				g.dragSource = nil
+				g.clicks = []geo.Point{mousePoint}
+			}
+			
+			btnEv.Clicks = g.clicks
+			
+			g.clickTime = time.Now()
+			
+			App.fireEvent(btnEv)
+			
+			g.dragSource = btnEv.DragSource
+			g.dragStart = btnEv.Point
 		} else {
-			btnEv := &evt.ButtonEvent{
-				X:         mouseX,
-				Y:         mouseY,
-				Modifiers: modifiers,
-				Button:    evt.LeftButton,
-				State:     devicesState.leftButtonState,
-			}
-			App.fireButtonEvent(btnEv)
-			if btnEv.State.IsPressed() && btnEv.IsDraggingStarted() {
-				g.dragSource = btnEv.DragSource()
-				g.dragStartX = btnEv.X
-				g.dragStartY = btnEv.Y
-			}
+			btnEv.DragSource = g.dragSource
+			btnEv.DragStart = g.dragStart
+			
+			App.fireEvent(btnEv)
+			
+			g.dragSource = nil
+			g.dragStart = geo.NoPoint
 		}
 	}
 
 	// rechter Maus-Button
 	if lastDevicesState.rightButtonState != devicesState.rightButtonState {
 		btnEv := &evt.ButtonEvent{
-			X:      mouseX,
-			Y:      mouseY,
+			Point:  mousePoint,
 			Button: evt.RightButton,
 			State:  devicesState.rightButtonState,
 		}
-		App.fireButtonEvent(btnEv)
+
+		if btnEv.IsPressed() {
+			btnEv.Clicks = []geo.Point{mousePoint}
+		}
+
+		App.fireEvent(btnEv)
+
+		g.dragSource = nil
 	}
 
 	// --- Maus-Wheel ---
 
-	xOffset, yOffset := ebiten.Wheel()
-	if xOffset != 0.0 || yOffset != 0.0 {
+	offset := geo.PointAt(ebiten.Wheel())
+	if !offset.IsZero() {
 		App.fireEvent(&evt.MouseWheelEvent{
-			X:       mouseX,
-			Y:       mouseY,
-			XOffset: xOffset,
-			YOffset: yOffset,
+			Point: mousePoint,
+			Offset: offset,
 		})
 	}
 
 	g.lastDevicesState = devicesState
 
-	if Win.closeable {
-		if ebiten.IsWindowBeingClosed() || Win.titleBar != nil && Win.titleBar.closeClicked {
-			handled := App.fireEvent(&evt.WindowCloseEvent{})
-			if !handled {
-				App.quit = true
-			}
-		}
-	}
+	// --- Timer-Events ---
 
 	App.checkTimers()
+
+	// --- Update-Event ---
+
+	App.fireEvent(&evt.UpdateEvent{})
+
+	// --- FocusRequestEvent ---
+
+	if Win.nextFocusRequestEvent != nil {
+		ev := Win.nextFocusRequestEvent
+		Win.nextFocusRequestEvent = nil
+		App.fireEvent(ev)
+	}
+
+	// --- Quit ---
 
 	if App.quit {
 		// ebitengine soll immer so beendet werden...
@@ -235,7 +311,7 @@ func (g *game) Draw(screen *ebiten.Image) {
 
 	if Win.titleBar != nil {
 		_, titleH := Win.titleBar.PreferredSize()
-		titleArea = contentArea.TopArea(titleH)
+		titleArea = contentArea.TopInsideBar(titleH)
 		contentArea = contentArea.ShrinkTop(titleH)
 	}
 

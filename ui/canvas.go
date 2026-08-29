@@ -5,11 +5,11 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
-	"github.com/tomet/buttons/clr"
-	"github.com/tomet/buttons/fnt"
-	"github.com/tomet/buttons/geo"
-	"github.com/tomet/buttons/utl"
-	"github.com/tomet/buttons/theme"
+	"github.com/tomet/eui/clr"
+	"github.com/tomet/eui/fnt"
+	"github.com/tomet/eui/geo"
+	"github.com/tomet/eui/theme"
+	"github.com/tomet/eui/utl"
 )
 
 type Canvas struct {
@@ -75,6 +75,32 @@ func (c *Canvas) FillRoundArea(area geo.Area, r float64) *Canvas {
 	return c
 }
 
+func (c *Canvas) FillPath(path *Path) *Canvas {
+	drawOpts := newDrawOpts().
+		setAntiAlias(true).
+		setColor(c.fillColor)
+	vector.FillPath(c.topImage(), path.path, nil, &drawOpts.pathOpts)
+	return c
+}
+
+func (c *Canvas) FillCircle(x, y, r float64) *Canvas {
+	vector.FillCircle(
+		c.topImage(),
+		float32(x), float32(y), float32(r),
+		c.fillColor,
+		true, // Anti-Alias
+	)
+	return c
+}
+
+// Zeichnet einen Kreis in der Mitter der `area`.
+//
+// Der Durchmesser entspricht der Länge der kürzeren Seite.
+func (c *Canvas) FillCircleArea(area geo.Area) *Canvas {
+	r := geo.Min(area.W, area.H) / 2.0
+	return c.FillCircle(area.CenterX(), area.CenterY(), r)
+}
+
 //--------------------------------------------------------------------------------
 // Stroke
 //--------------------------------------------------------------------------------
@@ -95,6 +121,37 @@ func (c *Canvas) StrokeRoundArea(area geo.Area, r float64) *Canvas {
 	return c
 }
 
+func (c *Canvas) StrokePath(path *Path) *Canvas {
+	drawOpts := newDrawOpts().
+		setStrokeWidth(c.strokeWidth).
+		setColor(c.strokeColor).
+		setAntiAlias(true)
+	vector.StrokePath(c.topImage(), path.path, &drawOpts.strokeOpts, &drawOpts.pathOpts)
+	return c
+}
+
+func (c *Canvas) StrokeBorders(area geo.Area, borders geo.Sides) *Canvas {
+	if borders.Top > 0.0 {
+		c.strokeLine(area.X, area.Y, area.RightX(), area.Y, borders.Top)
+	}
+
+	if borders.Right > 0.0 {
+		x2 := area.RightX() - borders.Right
+		c.strokeLine(x2, area.Y, x2, area.BottomY(), borders.Right)
+	}
+
+	if borders.Bottom > 0.0 {
+		y2 := area.BottomY() - borders.Bottom
+		c.strokeLine(area.X, y2, area.RightX(), y2, borders.Bottom)
+	}
+
+	if borders.Left > 0.0 {
+		c.strokeLine(area.X, area.Y, area.X, area.BottomY(), borders.Left)
+	}
+
+	return c
+}
+
 func (c *Canvas) StrokeArea(area geo.Area) *Canvas {
 	area.W -= c.strokeWidth
 	area.H -= c.strokeWidth
@@ -112,24 +169,29 @@ func (c *Canvas) StrokeArea(area geo.Area) *Canvas {
 }
 
 func (c *Canvas) StrokeTop(area geo.Area) *Canvas {
-	return c.StrokeLine(area.X, area.Y, area.X2(), area.Y)
+	return c.StrokeLine(area.X, area.Y, area.RightX(), area.Y)
 }
 
 func (c *Canvas) StrokeBottom(area geo.Area) *Canvas {
-	y2 := area.Y2() - c.strokeWidth
-	return c.StrokeLine(area.X, y2, area.X2(), y2)
+	y2 := area.BottomY() - c.strokeWidth
+	return c.StrokeLine(area.X, y2, area.RightX(), y2)
 }
 
 func (c *Canvas) StrokeLeft(area geo.Area) *Canvas {
-	return c.StrokeLine(area.X, area.Y, area.Y, area.Y2())
+	return c.StrokeLine(area.X, area.Y, area.Y, area.BottomY())
 }
 
 func (c *Canvas) StrokeRight(area geo.Area) *Canvas {
-	x2 := area.X2() - c.strokeWidth
-	return c.StrokeLine(x2, area.Y, x2, area.Y2())
+	x2 := area.RightX() - c.strokeWidth
+	return c.StrokeLine(x2, area.Y, x2, area.BottomY())
 }
 
 func (c *Canvas) StrokeLine(x1, y1, x2, y2 float64) *Canvas {
+	c.strokeLine(x1, y1, x2, y2, c.strokeWidth)
+	return c
+}
+
+func (c *Canvas) strokeLine(x1, y1, x2, y2, strokeWidth float64) {
 	antiAlias := true
 	if x1 == x2 || y1 == y2 {
 		// bei horizontalen oder vertikalen Linen ist kein
@@ -142,11 +204,10 @@ func (c *Canvas) StrokeLine(x1, y1, x2, y2 float64) *Canvas {
 		float32(y1),
 		float32(x2),
 		float32(y2),
-		float32(c.strokeWidth),
+		float32(strokeWidth),
 		c.strokeColor,
 		antiAlias,
 	)
-	return c
 }
 
 func (c *Canvas) StrokeRoundLine(x1, y1, x2, y2 float64) *Canvas {

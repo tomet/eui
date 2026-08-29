@@ -2,7 +2,7 @@ package ui
 
 import "github.com/hajimehoshi/ebiten/v2/vector"
 
-import "github.com/tomet/buttons/geo"
+import "github.com/tomet/eui/geo"
 
 func roundRect(area geo.Area, r float64) *vector.Path {
 	var p vector.Path

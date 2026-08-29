@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/tomet/buttons/dbg"
-	"github.com/tomet/buttons/evt"
-	"github.com/tomet/buttons/geo"
+	"github.com/tomet/eui/dbg"
+	"github.com/tomet/eui/evt"
+	"github.com/tomet/eui/geo"
 )
 
 type drawArgs struct {

@@ -9,8 +9,8 @@ import (
 
 	"golang.org/x/exp/shiny/iconvg"
 
-	"github.com/tomet/buttons/clr"
-	"github.com/tomet/buttons/theme"
+	"github.com/tomet/eui/clr"
+	"github.com/tomet/eui/theme"
 )
 
 type Icon struct {

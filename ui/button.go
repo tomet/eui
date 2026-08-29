@@ -1,22 +1,27 @@
 package ui
 
 import (
-	"github.com/tomet/buttons/clr"
-	"github.com/tomet/buttons/evt"
-	"github.com/tomet/buttons/fnt"
-	"github.com/tomet/buttons/geo"
-	"github.com/tomet/buttons/keys"
-	"github.com/tomet/buttons/theme"
-	"github.com/tomet/buttons/utl"
+	"time"
+
+	"github.com/tomet/eui/clr"
+	"github.com/tomet/eui/evt"
+	"github.com/tomet/eui/fnt"
+	"github.com/tomet/eui/geo"
+	"github.com/tomet/eui/keys"
+	"github.com/tomet/eui/theme"
+	"github.com/tomet/eui/utl"
 )
 
 type Button struct {
 	area geo.Area
 
-	font      *fnt.Font
-	bg        clr.Color
-	fg        clr.Color
-	checkedBg clr.Color
+	font *fnt.Font
+	bg   clr.Color
+	fg   clr.Color
+
+	checkedBg   clr.Color
+	checked     bool
+	checkedAnim *geo.Anim
 
 	fitW bool
 	w    float64
@@ -33,7 +38,6 @@ type Button struct {
 	hovered bool
 	pressed bool
 	enabled bool
-	checked bool
 
 	onClicked func()
 	onToggled func(checked bool)
@@ -47,7 +51,7 @@ func newDefaultButton() *Button {
 	return &Button{
 		font:      theme.Font,
 		fg:        theme.White,
-		bg:        theme.Gray,
+		bg:        theme.SecondaryBlue,
 		checkedBg: theme.Green,
 		enabled:   true,
 	}
@@ -71,10 +75,10 @@ func NewButton[T string | *Icon](textOrIcon T, onClicked func()) *Button {
 
 // Liefert einen "Primary"-Button.
 //
-// Primary-Buttons sind blau ([github.com/tomet/buttons/theme.Blue]).
+// Primary-Buttons sind blau ([github.com/tomet/eui/theme.PrimaryBlue]).
 func PrimaryButton[T string | *Icon](textOrIcon T, onClicked func()) *Button {
 	btn := NewButton(textOrIcon, onClicked)
-	btn.bg = theme.Blue
+	btn.bg = theme.PrimaryBlue
 	return btn
 }
 
@@ -110,7 +114,7 @@ func (btn *Button) SetIcon(icon *Icon) *Button {
 
 // Die Breite in Pixel oder als Gewichtung.
 //
-// Default ist [github.com/tomet/buttons/theme.ButtonWidth].
+// Default ist [github.com/tomet/eui/theme.ButtonWidth].
 //
 // Mit [Fit] wird die Breite des Buttons dem Inhalt angepaßt.
 func (btn *Button) SetWidth(sizeOrWeight float64) *Button {
@@ -120,7 +124,7 @@ func (btn *Button) SetWidth(sizeOrWeight float64) *Button {
 
 // Die Höhe in Pixel oder als Gewichtung.
 //
-// Default ist [github.com/tomet/buttons/theme.RowHeight].
+// Default ist [github.com/tomet/eui/theme.RowHeight].
 //
 // [Fit] wird NICHT unterstützt!
 func (btn *Button) SetHeight(sizeOrWeight float64) *Button {
@@ -128,8 +132,8 @@ func (btn *Button) SetHeight(sizeOrWeight float64) *Button {
 	return btn
 }
 
-// Ist per Default [github.com/tomet/buttons/theme.Blue] und
-// für Check- und Radio-Buttons [github.com/tomet/buttons/theme.Gray]
+// Ist per Default [github.com/tomet/eui/theme.PrimaryBlue] und
+// für Check- und Radio-Buttons [github.com/tomet/eui/theme.SecondaryBlue]
 func (btn *Button) SetBg(bgColor clr.Color) *Button {
 	btn.bg = bgColor
 	return btn
@@ -138,7 +142,7 @@ func (btn *Button) SetBg(bgColor clr.Color) *Button {
 // Die Hintergrundfarbe für aktivierte (checked) Check- und
 // RadioButtons.
 //
-// Default ist [github.com/tomet/buttons/theme.Green].
+// Default ist [github.com/tomet/eui/theme.Green].
 func (btn *Button) SetCheckedBg(bg clr.Color) *Button {
 	btn.checkedBg = bg
 	return btn
@@ -199,7 +203,7 @@ func (btn *Button) IsChecked() bool {
 }
 
 func (btn *Button) ToggleChecked() *Button {
-	btn.checked = !btn.checked
+	btn.SetChecked(!btn.checked)
 	return btn
 }
 
@@ -210,6 +214,9 @@ func (btn *Button) ToggleChecked() *Button {
 func (btn *Button) click() {
 	if btn.mode.isCheckBox() || btn.mode.isRadioButton() {
 		btn.checked = !btn.checked
+		btn.checkedAnim = geo.NewAnim().
+			SetReverse(!btn.checked).
+			SetDuration(time.Millisecond * 300)
 		if btn.onToggled != nil {
 			btn.onToggled(btn.checked)
 		}
@@ -252,6 +259,8 @@ func (btn *Button) PreferredSize() (prefW, prefH float64) {
 	if btn.w == Fit {
 		w = 2 * theme.Space
 		switch {
+		case btn.mode.isCheckBox():
+			w += theme.IconSize + (theme.IconSize / 2.0) + theme.Space + btn.font.MeasureLineWidth(btn.text)
 		case !btn.mode.isClickButton() || btn.hasIconAndText():
 			w += theme.IconSize + theme.Space + btn.font.MeasureLineWidth(btn.text)
 		case btn.hasIcon():
@@ -282,14 +291,7 @@ func (btn *Button) Draw(c *Canvas, area geo.Area) {
 	fg := btn.fg
 	bg := btn.bg
 
-	if !btn.enabled {
-		bg = theme.DarkGray
-		fg = theme.Gray
-	} else if btn.checked {
-		bg = btn.checkedBg
-	}
-
-	if btn.pressed {
+	if btn.pressed && !btn.mode.isCheckBox() {
 		bg = bg.ScaleBrightness(0.8)
 	} else if btn.hovered {
 		bg = bg.ScaleBrightness(1.2)
@@ -302,26 +304,48 @@ func (btn *Button) Draw(c *Canvas, area geo.Area) {
 	case btn.mode.isCheckBox():
 		strokeWidth := 2.0
 		halfStrokeWidth := strokeWidth / 2.0
+		iconSize := theme.IconSize
 
-		boxArea := geo.SquareOfSize(theme.IconSize).
+		switchArea := geo.Area{W: iconSize + (iconSize / 2.0), H: iconSize}.
 			AlignInsideOf(area, geo.CenterLeft).
 			MoveRight(theme.Space).
 			MoveDown(halfStrokeWidth)
-		c.SetStrokeColor(fg).
-			SetStrokeWidth(strokeWidth).
-			StrokeRoundArea(boxArea, theme.CornerRadius/2.0)
-		if btn.checked {
-			// CheckMark zeichnen
-			a := boxArea.ShrinkAll(theme.SmallSpace + strokeWidth).
-				MoveLeft(halfStrokeWidth).
-				MoveUp(halfStrokeWidth)
-			c.StrokeLine(a.X, a.CenterY(), a.CenterX(), a.Y2()).
-				StrokeRoundLine(a.CenterX(), a.Y2(), a.X2(), a.Y)
+		switchBg := btn.bg.ScaleBrightness(0.8)
+
+		c.SetFillColor(switchBg).
+			FillCircleArea(switchArea.LeftInsideBar(iconSize)).
+			FillCircleArea(switchArea.RightInsideBar(iconSize)).
+			FillArea(geo.Area{W: iconSize / 2.0, H: iconSize}.CenterInsideOf(switchArea))
+
+		knobArea := switchArea.LeftInsideBar(iconSize)
+		knobBg := btn.bg.ScaleBrightness(0.6)
+
+		if btn.checkedAnim != nil {
+			btn.checkedAnim.Step()
+			progress := btn.checkedAnim.EasedProgress()
+			knobArea = knobArea.MoveRight((iconSize / 2.0) * progress)
+
+			c.SetFillColor(knobBg).
+				FillCircleArea(knobArea)
+
+			c.SetFillColor(btn.checkedBg.WithAlpha(uint8(float64(0xff) * progress))).
+				FillCircleArea(knobArea)
+
+			if btn.checkedAnim.IsDone() {
+				btn.checkedAnim = nil
+			}
+		} else if btn.checked {
+			knobArea = knobArea.AlignInsideOf(switchArea, geo.CenterRight)
+			c.SetFillColor(btn.checkedBg).
+				FillCircleArea(knobArea)
+		} else {
+			c.SetFillColor(knobBg).
+				FillCircleArea(knobArea)
 		}
 
 		textArea := geo.AreaOfSize(btn.font.MeasureText(btn.text)).
 			VAlignRelativeTo(area, geo.VCenter).
-			MoveRightOf(boxArea).
+			MoveRightOf(switchArea).
 			MoveRight(theme.Space)
 		c.SetPrintColor(fg).
 			PrintAt(textArea.X, textArea.Y, btn.text)
@@ -348,6 +372,11 @@ func (btn *Button) Draw(c *Canvas, area geo.Area) {
 			SetPrintColor(fg).
 			PrintInsideOf(area, btn.text)
 	}
+
+	if !btn.enabled {
+		c.SetFillColor(clr.Black.WithAlpha(0x70)).
+			FillRoundArea(area, theme.CornerRadius)
+	}
 }
 
 func (btn *Button) HandleEvent(event evt.Event) {
@@ -359,13 +388,15 @@ func (btn *Button) HandleEvent(event evt.Event) {
 				ev.Tip = btn.tip
 				ev.Shortcut = btn.shortcut
 			}
-		case *evt.ClickEvent:
-			if ev.LeftClickedWithin(btn.area) {
+		case *evt.ButtonEvent:
+			btn.pressed = false
+			if ev.IsLeftSingleClickedOn(btn.area) {
+				btn.pressed = true
 				btn.click()
 				ev.Consume()
+			} else if ev.IsLeft() && ev.IsReleased() {
+				btn.pressed = false
 			}
-		case *evt.ButtonEvent:
-			btn.pressed = ev.LeftPressedWithin(btn.area)
 		case *evt.ShortcutEvent:
 			if btn.shortcut == ev.Key {
 				btn.click()

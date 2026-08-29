@@ -1,7 +1,7 @@
 package ui
 
-import "github.com/tomet/buttons/geo"
-import "github.com/tomet/buttons/evt"
+import "github.com/tomet/eui/geo"
+import "github.com/tomet/eui/evt"
 
 type Widget interface {
 	PreferredSize() (w, h float64)

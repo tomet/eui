@@ -5,8 +5,8 @@ import (
 	"github.com/hajimehoshi/ebiten/v2/text/v2"
 	"github.com/hajimehoshi/ebiten/v2/vector"
 
-	"github.com/tomet/buttons/clr"
-	"github.com/tomet/buttons/geo"
+	"github.com/tomet/eui/clr"
+	"github.com/tomet/eui/geo"
 )
 
 type drawOpts struct {
