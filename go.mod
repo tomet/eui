@@ -1,4 +1,4 @@
-module github.com/tomet/buttons
+module github.com/tomet/eui
 
 go 1.26
 
