@@ -24,7 +24,7 @@ type TableSelection[T comparable] interface {
 	// Enthält die Auswahl ALLE angeführten Entries?
 	Contains(entries ...T) bool
 
-	// Liefert alle ausgewählten Entries nach Row-Nummern sortiert.
+	// Liefert alle ausgewählten Entries
 	Entries() []T
 
 	// Liefert das ausgewählte Entry. Falls mehrere Entries ausgewählt sind,
@@ -91,7 +91,7 @@ func (ms *multiTableSelection[T]) Contains(entries ...T) bool {
 
 func (ms *multiTableSelection[T]) Entries() []T {
 	entries := make([]T, 0, len(ms.set))
-	for _, tableEntry := range ms.table.entries {
+	for _, tableEntry := range ms.table.filteredEntries {
 		if ms.set[tableEntry] {
 			entries = append(entries, tableEntry)
 		}
@@ -113,6 +113,7 @@ func (ms *multiTableSelection[T]) OnChanged(cb func()) TableSelection[T] {
 }
 
 func (ms *multiTableSelection[T]) changed() {
+	App().RequestRedraw()
 	if ms.onChanged != nil {
 		ms.onChanged()
 	}
@@ -195,6 +196,7 @@ func (ss *singleTableSelection[T]) OnChanged(cb func()) TableSelection[T] {
 }
 
 func (ss *singleTableSelection[T]) changed() {
+	App().RequestRedraw()
 	if ss.onChanged != nil {
 		ss.onChanged()
 	}

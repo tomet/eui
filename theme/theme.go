@@ -12,7 +12,7 @@ var (
 	// Farben
 	//--------------------------------------------------------------------------------
 	//
-	// Text-Farbe für Labels, Button-Texte, Daten-Zellen, ...
+	// Text-Farbe für Labels, Icons, Button-Texte, Daten-Zellen, ...
 	White = clr.Gray(0xd0)
 	// Table-Header
 	DarkWhite = clr.Gray(0x90)
@@ -32,13 +32,16 @@ var (
 
 	// Für Fehler-Texte und -Ränder
 	Red = clr.RGB(0x85, 0x00, 0x25)
-	
+
 	// Für Warnungs-Texte
 	Yellow = clr.RGB(0x85, 0x85, 0x00)
-	
+
 	// Für den Text-Cursor
-	CursorColor = clr.RGB(0x00, 0x99, 0xff)	
-	
+	CursorColor = clr.RGB(0x00, 0x99, 0xff)
+
+	// QuickSearch-Highlight Hintergrundfarbe (Table-Filter)
+	HighlightColor = clr.RGB(0x00, 0x90, 0x10)
+
 	//--------------------------------------------------------------------------------
 	// Dimensionen
 	//--------------------------------------------------------------------------------
@@ -51,18 +54,18 @@ var (
 	ButtonWidth float64 = 140.0
 
 	// Der Radius der Ecken von Buttons.
-	CornerRadius = 3.0
+	CornerRadius = 5.0
 
 	// Die Höhe unde Breite eines Icons, z.B. in einem Button.
 	IconSize = 24.0
-	
+
 	// Die Breite einer vertikalen Scrollbar bzw. die Höhe einer horizontalen
 	// Scrollbar
 	ScrollbarWidth = 18.0
-	
+
 	// Die Größe des Pfeils (Dreiecks) bei Sortier-Tabellen-Columnen.
 	ArrowSize = 12.0
-	
+
 	//--------------------------------------------------------------------------------
 	// Abstände
 	//--------------------------------------------------------------------------------
@@ -90,7 +93,7 @@ var (
 		Left:   Space,
 		Right:  Space,
 	}
-	
+
 	// Padding für Edit-Felder zwischen Rand und Text
 	SmallPadding = geo.SidesAll(SmallSpace)
 
@@ -98,12 +101,12 @@ var (
 	// Schriften
 	//--------------------------------------------------------------------------------
 	//
-	// Der Standard-Font (proportional).
-	Font = fnt.NewFont(fnt.DejaVuSans, 16.0)
+	// Der Standard-Font (proportional) mit einer Größe von 14 Pixel.
+	Font = fnt.DejaVuSans.OfSize(13.0)
 
 	// Kleinere Schriftart für Tooltips, Table-Header, Edit-Hints, ...
-	SmallFont = Font.WithSize(15.0)
+	SmallFont = Font.WithSize(12.0)
 
 	// Der Standard Mono-Space-Font.
-	MonoFont = fnt.NewFont(fnt.DejaVuSansMono, Font.Size())
+	MonoFont = fnt.DejaVuSansMono.OfSize(Font.Size())
 )

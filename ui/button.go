@@ -19,16 +19,16 @@ type Button struct {
 	bg   clr.Color
 	fg   clr.Color
 
-	checkedBg   clr.Color
-	checked     bool
-	checkedAnim *geo.Anim
+	checkedBg clr.Color
+	checked   bool
+	checkAnim *Animation
 
 	fitW bool
 	w    float64
 	h    float64
 
 	text string
-	icon *Icon
+	icon *Image
 
 	tip      string
 	shortcut keys.Key
@@ -57,12 +57,12 @@ func newDefaultButton() *Button {
 	}
 }
 
-// Liefert einen neuen Button mit dem Text oder dem Icon als Inhalt.
-func NewButton[T string | *Icon](textOrIcon T, onClicked func()) *Button {
+// Liefert einen neuen Button mit dem Text oder dem Image als Inhalt.
+func NewButton[T string | *Image](textOrIcon T, onClicked func()) *Button {
 	btn := newDefaultButton()
 
 	switch v := any(textOrIcon).(type) {
-	case *Icon:
+	case *Image:
 		btn.icon = v
 	case string:
 		btn.text = v
@@ -76,7 +76,7 @@ func NewButton[T string | *Icon](textOrIcon T, onClicked func()) *Button {
 // Liefert einen "Primary"-Button.
 //
 // Primary-Buttons sind blau ([github.com/tomet/eui/theme.PrimaryBlue]).
-func PrimaryButton[T string | *Icon](textOrIcon T, onClicked func()) *Button {
+func PrimaryButton[T string | *Image](textOrIcon T, onClicked func()) *Button {
 	btn := NewButton(textOrIcon, onClicked)
 	btn.bg = theme.PrimaryBlue
 	return btn
@@ -107,7 +107,7 @@ func (btn *Button) SetText(fmtOrArg ...any) *Button {
 	return btn
 }
 
-func (btn *Button) SetIcon(icon *Icon) *Button {
+func (btn *Button) SetIcon(icon *Image) *Button {
 	btn.icon = icon
 	return btn
 }
@@ -214,9 +214,15 @@ func (btn *Button) ToggleChecked() *Button {
 func (btn *Button) click() {
 	if btn.mode.isCheckBox() || btn.mode.isRadioButton() {
 		btn.checked = !btn.checked
-		btn.checkedAnim = geo.NewAnim().
-			SetReverse(!btn.checked).
-			SetDuration(time.Millisecond * 300)
+
+		animCfg := AnimConfig().SetDuration(time.Millisecond * 300)
+
+		if !btn.checked {
+			animCfg.SetReverse(true)
+		}
+
+		btn.checkAnim = animCfg.Start()
+
 		if btn.onToggled != nil {
 			btn.onToggled(btn.checked)
 		}
@@ -320,9 +326,8 @@ func (btn *Button) Draw(c *Canvas, area geo.Area) {
 		knobArea := switchArea.LeftInsideBar(iconSize)
 		knobBg := btn.bg.ScaleBrightness(0.6)
 
-		if btn.checkedAnim != nil {
-			btn.checkedAnim.Step()
-			progress := btn.checkedAnim.EasedProgress()
+		if !btn.checkAnim.IsDone() {
+			progress := btn.checkAnim.Progress()
 			knobArea = knobArea.MoveRight((iconSize / 2.0) * progress)
 
 			c.SetFillColor(knobBg).
@@ -330,10 +335,6 @@ func (btn *Button) Draw(c *Canvas, area geo.Area) {
 
 			c.SetFillColor(btn.checkedBg.WithAlpha(uint8(float64(0xff) * progress))).
 				FillCircleArea(knobArea)
-
-			if btn.checkedAnim.IsDone() {
-				btn.checkedAnim = nil
-			}
 		} else if btn.checked {
 			knobArea = knobArea.AlignInsideOf(switchArea, geo.CenterRight)
 			c.SetFillColor(btn.checkedBg).
@@ -343,18 +344,16 @@ func (btn *Button) Draw(c *Canvas, area geo.Area) {
 				FillCircleArea(knobArea)
 		}
 
-		textArea := geo.AreaOfSize(btn.font.MeasureText(btn.text)).
-			VAlignRelativeTo(area, geo.VCenter).
-			MoveRightOf(switchArea).
-			MoveRight(theme.Space)
+		textArea := area.MoveRightOf(switchArea).MoveRight(theme.Space)
 		c.SetPrintColor(fg).
-			PrintAt(textArea.X, textArea.Y, btn.text)
+			SetAlign(geo.CenterLeft).
+			PrintInsideOf(textArea, btn.text)
 	case btn.hasIconAndText():
 		textW := btn.font.MeasureLineWidth(btn.text)
 		contentW := theme.IconSize + theme.Space + textW
 		contentX := area.X + geo.CenterOffset(area.W, contentW)
 		iconY := area.Y + geo.CenterOffset(area.H, theme.IconSize)
-		c.DrawImageAt(contentX, iconY, btn.icon.Image())
+		c.DrawImageAt(contentX, iconY, btn.icon)
 
 		textArea := area
 		textArea.X = contentX + theme.IconSize + theme.Space
@@ -364,8 +363,8 @@ func (btn *Button) Draw(c *Canvas, area geo.Area) {
 			SetAlign(geo.CenterLeft).
 			PrintInsideOf(textArea, btn.text)
 	case btn.hasIcon():
-		iconArea := geo.AreaOfSize(btn.icon.Size()).CenterInsideOf(area)
-		c.DrawImageAt(iconArea.X, iconArea.Y, btn.icon.image)
+		iconArea := geo.AreaOfSize(btn.icon.WidthAndHeight()).CenterInsideOf(area)
+		c.DrawImageAt(iconArea.X, iconArea.Y, btn.icon)
 	default:
 		c.SetFont(theme.Font).
 			SetAlign(geo.Center).
@@ -384,18 +383,22 @@ func (btn *Button) HandleEvent(event evt.Event) {
 		switch ev := event.(type) {
 		case *evt.MouseMovedEvent:
 			btn.hovered = ev.IsOver(btn.area)
+			btn.pressed = false
 			if btn.hovered {
 				ev.Tip = btn.tip
 				ev.Shortcut = btn.shortcut
 			}
+			App().RequestRedraw()
 		case *evt.ButtonEvent:
 			btn.pressed = false
 			if ev.IsLeftSingleClickedOn(btn.area) {
 				btn.pressed = true
+				btn.hovered = false
 				btn.click()
 				ev.Consume()
-			} else if ev.IsLeft() && ev.IsReleased() {
+			} else {
 				btn.pressed = false
+				btn.hovered = ev.IsOver(btn.area)
 			}
 		case *evt.ShortcutEvent:
 			if btn.shortcut == ev.Key {

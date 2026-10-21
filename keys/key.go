@@ -25,10 +25,10 @@
 // Mit [Key.Modifiers], [Key.WithoutModifiers] und [Key.Split] können die Modifier und
 // die einzelen Taste wieder getrennt werden:
 //
-//   altCtrlC := keys.C.WithCtrl().WithAlt()
-//   mods, key := altCtrl.C.Split()
-//   fmt.Println(mods)     // Ctrl-Alt-
-//   fmt.Println(key)      // C
+//	altCtrlC := keys.C.WithCtrl().WithAlt()
+//	mods, key := altCtrl.C.Split()
+//	fmt.Println(mods)     // Ctrl-Alt-
+//	fmt.Println(key)      // C
 //
 // Key-Chain's können mit der Funktion [Chain] realisiert werden. So sind z.B. Shortcuts wie "Alt-M E" möglich.
 package keys
@@ -36,7 +36,6 @@ package keys
 // Ein Key kann eine einzelne Taste ([F10], [A]) oder eine Kombination aus
 // ein oder mehreren [Modifiers] ([Alt], [Shift], [Ctrl]) und einer einzelnen Taste sein.
 type Key uint32
-
 
 // Ist der Modifier [Alt] gesetzt?
 func (k Key) Alt() bool {
@@ -97,9 +96,35 @@ func (k Key) WithModifiers(mods Modifiers) Key {
 	return Key(k.WithoutModifiers() | Key(mods))
 }
 
+// Liefert einen neuen Key, bei dem Ctrl NICHT gesetzt ist.
+func (k Key) WithoutCtrl() Key {
+	mods := k.Modifiers()
+	mods.SetCtrl(false)
+	return k.WithModifiers(mods)
+
+}
+
+// Liefert einen neuen Key, bei dem Alt NICHT gesetzt ist.
+func (k Key) WithoutAlt() Key {
+	mods := k.Modifiers()
+	mods.SetAlt(false)
+	return k.WithModifiers(mods)
+}
+
+// LIefert einen neuen Key, bei dem Shift NICHT gesetzt ist.
+func (k Key) WithoutShift() Key {
+	mods := k.Modifiers()
+	mods.SetShift(false)
+	return k.WithModifiers(mods)
+}
+
 // Ist k eine Taste, also NICHT gleich [NoKey].
 func (k Key) IsSome() bool {
 	return k != NoKey
+}
+
+func (k Key) IsInputKey() bool {
+	return inputKeys[k]
 }
 
 // Ist k keine Taste, also gleich [NoKey].

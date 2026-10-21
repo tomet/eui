@@ -323,7 +323,7 @@ func (bar *Bar) calculateFixedChildSizes() (totalMainSize, maxCrossSize float64)
 
 // Berechnet und setzt die Felder child.mainSize und child.crossSize.
 func (bar *Bar) calculateChildSizes(area geo.Area) {
-	totalMainSize, maxCrossSize := bar.orientation.MainAndCrossAxis(area.Size())
+	totalMainSize, maxCrossSize := bar.orientation.MainAndCrossAxis(area.WidthAndHeight())
 
 	for _, child := range bar.children {
 		mainSize, crossSize := child.preferredSize(bar.orientation)

@@ -110,7 +110,7 @@ func (l *Label) PreferredSize() (w, h float64) {
 	h = l.h
 
 	if l.w == Fit || l.h == Fit {
-		textW, textH := l.font.MeasureText(l.text)
+		textW, textH := l.font.MeasureLine(l.text)
 
 		if l.w == Fit {
 			w = textW

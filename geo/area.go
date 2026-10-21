@@ -49,6 +49,10 @@ func (a Area) ContainsArea(b Area) bool {
 // Position
 //--------------------------------------------------------------------------------
 
+func (a *Area) XYWH() (x, y, w, h float64) {
+	return a.X, a.Y, a.W, a.H
+}
+
 func (a *Area) SetXY(x, y float64) *Area {
 	a.X = x
 	a.Y = y
@@ -168,14 +172,6 @@ func (a Area) IsZero() bool {
 }
 
 //--------------------------------------------------------------------------------
-// Splitten
-//--------------------------------------------------------------------------------
-
-func (a Area) XYWH() (x, y, w, h float64) {
-	return a.X, a.Y, a.W, a.H
-}
-
-//--------------------------------------------------------------------------------
 // Größe
 //--------------------------------------------------------------------------------
 
@@ -189,17 +185,11 @@ func (a Area) WithWidth(w float64) Area {
 	return a
 }
 
-func (a Area) WithSize(w, h float64) Area {
+func (a Area) WithWidthAndHeigth(w, h float64) Area {
 	return Area{a.X, a.Y, w, h}
 }
 
-func (a *Area) SetSize(w, h float64) *Area {
-	a.W = w
-	a.H = h
-	return a
-}
-
-func (a *Area) Size() (w, h float64) {
+func (a *Area) WidthAndHeight() (w, h float64) {
 	return a.W, a.H
 }
 

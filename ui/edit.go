@@ -24,7 +24,7 @@ var (
 	cursorToggleTime  time.Time
 	cursorOnDuration  = time.Millisecond * 250
 	cursorOffDuration = time.Millisecond * 150
-	cursorMutex       sync.RWMutex
+	cursorMutex       sync.Mutex
 )
 
 type Edit struct {
@@ -51,34 +51,42 @@ type Edit struct {
 	charWidth   float64
 	tabWidth    int
 	tabsEnabled bool
+	focused     bool
 
 	onChanged func()
 }
 
 // Sorgt dafür, daß der Edit-Cursor blinkt.
-func init() {
-	go func() {
-		cursorOn = true
-		cursorToggleTime = time.Now().Add(cursorOnDuration)
-		for {
-			now := time.Now()
-			cursorMutex.Lock()
-			if now.After(cursorToggleTime) {
-				if cursorOn {
-					cursorOn = false
-					cursorToggleTime = now.Add(cursorOffDuration)
-				} else {
-					cursorOn = true
-					cursorToggleTime = now.Add(cursorOnDuration)
-				}
-			}
-			cursorMutex.Unlock()
-			time.Sleep(time.Millisecond * 10)
-		}
-	}()
-}
-
-// blendet den Cursor ein und setzt cursorToggleTime auf einen
+// func init() {
+// go func() {
+// cursorOn = true
+// cursorToggleTime = time.Now().Add(cursorOnDuration)
+// for {
+// now := time.Now()
+// cursorMutex.Lock()
+// oldCursorOn := cursorOn
+// if now.After(cursorToggleTime) {
+// if !App().IsActive() {
+// cursorOn = true
+// cursorToggleTime = now.Add(cursorOffDuration)
+// } else if cursorOn {
+// cursorOn = false
+// cursorToggleTime = now.Add(cursorOffDuration)
+// } else {
+// cursorOn = true
+// cursorToggleTime = now.Add(cursorOnDuration)
+// }
+// }
+// cursorMutex.Unlock()
+// if oldCursorOn != cursorOn {
+// App().RequestRedraw()
+// }
+// time.Sleep(time.Millisecond * 10)
+// }
+// }()
+// }
+// 
+// // blendet den Cursor ein und setzt cursorToggleTime auf einen
 // Zeitpunkt in cursorOnDuration Millisekunden.
 func resetCursorOnTimer() {
 	cursorMutex.Lock()
@@ -166,7 +174,7 @@ func newEdit() *Edit {
 		keys.A.WithCtrl():             cmds.MarkAll,
 	}
 
-	e.scroller = RowScroller(theme.MonoFont.LineHeight())
+	e.scroller = RowScroller(theme.MonoFont.Ascent() + theme.MonoFont.Descent() + theme.MonoFont.LineGap())
 
 	e.updateLines()
 
@@ -222,6 +230,7 @@ func (e *Edit) EOB() int {
 func (e *Edit) SetCursor(cursor int) *Edit {
 	e.cursor = e.LimitPosition(cursor)
 	e.updateTargetCol()
+	App().RequestRedraw()
 	return e
 }
 
@@ -318,11 +327,13 @@ func (e *Edit) Mark() int {
 
 func (e *Edit) SetMark(mark int) *Edit {
 	e.mark = e.LimitPosition(mark)
+	App().RequestRedraw()
 	return e
 }
 
 func (e *Edit) ClearMark() *Edit {
 	e.mark = -1
+	App().RequestRedraw()
 	return e
 }
 
@@ -330,6 +341,7 @@ func (e *Edit) MarkAll() *Edit {
 	e.mark = 0
 	e.cursor = e.EOB()
 	e.ScrollToCursor()
+	App().RequestRedraw()
 	return e
 }
 
@@ -344,6 +356,7 @@ func (e *Edit) SetText(text string) *Edit {
 	e.cursor = 0
 	e.mark = -1
 	e.updateLines()
+	App().RequestRedraw()
 	return e
 }
 
@@ -364,7 +377,10 @@ func (e *Edit) drawRow(row int, c *Canvas, a geo.Area) {
 
 	e.drawRunes(utl.ExpandTabs(e.LineRunes(line), e.tabWidth), c, a)
 
-	if cursorOn && Win.IsFocused(e) {
+	cursorMutex.Lock()
+	on := cursorOn
+	cursorMutex.Unlock()
+	if on && e.focused {
 		e.drawCursor(line, c, a)
 	}
 }
@@ -399,8 +415,13 @@ func (e *Edit) drawMark(line int, c *Canvas, a geo.Area) {
 		a.W += e.charWidth
 	}
 
-	c.SetFillColor(theme.PrimaryBlue).
-		FillArea(a)
+	if App().IsActive() && e.focused {
+		c.SetFillColor(theme.PrimaryBlue)
+	} else {
+		c.SetFillColor(theme.SecondaryBlue)
+	}
+
+	c.FillArea(a)
 }
 
 func (e *Edit) drawCursor(line int, c *Canvas, a geo.Area) {
@@ -410,9 +431,13 @@ func (e *Edit) drawCursor(line int, c *Canvas, a geo.Area) {
 
 		cursorArea := a.LeftInsideBar(3.0).MoveRight(x)
 
-		c.SetFillColor(theme.CursorColor).
-			FillArea(cursorArea)
+		if App().IsActive() {
+			c.SetFillColor(theme.CursorColor)
+		} else {
+			c.SetFillColor(theme.SecondaryBlue)
+		}
 
+		c.FillArea(cursorArea)
 	}
 }
 
@@ -663,6 +688,8 @@ func (e *Edit) replaceRange(from, exclTo int, runes []rune) {
 		return
 	}
 
+	App().RequestRedraw()
+
 	e.undoBufs = e.pushStep(e.undoBufs)
 	e.redoBufs = e.redoBufs[:0]
 
@@ -799,6 +826,7 @@ func (e *Edit) ScrollToCursor() *Edit {
 	resetCursorOnTimer()
 	relArea := e.RelativeAreaOfPosition(e.cursor)
 	e.scroller.ScrollToRelativeArea(relArea)
+	App().RequestRedraw()
 	return e
 }
 
@@ -886,6 +914,8 @@ func (e *Edit) popStep(steps [][]rune) [][]rune {
 	e.ScrollToCursor()
 	e.changed()
 
+	App().RequestRedraw()
+
 	return steps
 }
 
@@ -919,8 +949,12 @@ func (e *Edit) Draw(c *Canvas, a geo.Area) {
 	c.SetFillColor(theme.DarkGray).
 		FillRoundArea(a, theme.CornerRadius)
 
-	if Win.IsFocused(e) {
-		c.SetStrokeColor(theme.PrimaryBlue)
+	if e.focused {
+		if App().IsActive() {
+			c.SetStrokeColor(theme.PrimaryBlue)
+		} else {
+			c.SetStrokeColor(theme.SecondaryBlue)
+		}
 	} else {
 		c.SetStrokeColor(theme.Gray)
 	}
@@ -943,6 +977,9 @@ func (e *Edit) Draw(c *Canvas, a geo.Area) {
 
 func (e *Edit) HandleEvent(event evt.Event) {
 	switch ev := event.(type) {
+	case *evt.FocusEvent:
+		e.focused = ev.Focused
+		return
 	case *evt.ShortcutEvent:
 		if e.keyMap.Contains(ev.Key) {
 			e.keyMap.Invoke(ev.Key)
@@ -955,7 +992,7 @@ func (e *Edit) HandleEvent(event evt.Event) {
 		return
 	case *evt.ButtonEvent:
 		if ev.IsLeftSingleClickedOn(e.area) {
-			Win.RequestFocus(e)
+			App().CurrentPage().FocusWidget(e)
 			if pos := e.PointToPosition(ev.Point); pos >= 0 {
 				e.ClearMark()
 				e.JumpTo(pos)

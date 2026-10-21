@@ -4,7 +4,8 @@ package evt
 type MouseButton int
 
 const (
-	LeftButton = MouseButton(iota)
+	NoButton = MouseButton(iota)
+	LeftButton
 	RightButton
 )
 
@@ -22,3 +23,12 @@ func (mb MouseButton) IsLeft() bool {
 func (mb MouseButton) IsRight() bool {
 	return mb == RightButton
 }
+
+func (mb MouseButton) IsSome() bool {
+	return mb != NoButton
+}
+
+func (mb MouseButton) IsNone() bool {
+	return mb == NoButton
+}
+

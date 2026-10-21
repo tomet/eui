@@ -1,10 +1,18 @@
 package utl
 
 import (
+	"cmp"
 	"fmt"
 	"iter"
 	"unicode/utf8"
 )
+
+func Max[T cmp.Ordered](a, b T) T {
+	if b > a {
+		return b
+	}
+	return a
+}
 
 func FmtOrToStr(args []any) string {
 	if len(args) == 0 {

@@ -40,6 +40,10 @@ func (e *MouseMovedEvent) IsDraggingSource(widget any) bool {
 	return e.DragSource == widget
 }
 
+func (e *MouseMovedEvent) IsDragging() bool {
+	return e.DragSource != nil
+}
+
 func (e *MouseMovedEvent) Consume() {
 	e.consumed = true
 }
@@ -127,7 +131,6 @@ func (be *ButtonEvent) IsLeft() bool {
 func (be *ButtonEvent) IsRight() bool {
 	return be.Button == RightButton
 }
-
 
 func (be *ButtonEvent) IsPressed() bool {
 	return be.State == Pressed
@@ -249,8 +252,6 @@ func (e *ShortcutEvent) String() string {
 //--------------------------------------------------------------------------------
 
 // Wird bei der Eingabe eines druckbaren Zeichens ausgelöst.
-//
-// Tastenwiederholungen werden von ebitengine selbst generiert.
 type InputEvent struct {
 	// das eingegebene Zeichen
 	Char     rune
@@ -292,142 +293,48 @@ func (c *WindowCloseEvent) String() string {
 }
 
 //--------------------------------------------------------------------------------
-// UpdateEvent
+// WindowFocusEvent
 //--------------------------------------------------------------------------------
 
-// Wird beim jedem Update-Aufruf des ebiten-Game-Objekts ausgelöst.
+// Wird ausgelöst, wenn das Fenster selbst den Focus erhalten oder verloren hat.
 //
-// Somit wird das Event ca. 60 mal pro Sekunde ausgelöst.
-type UpdateEvent struct {
-	consumed bool
-}
-
-func (c *UpdateEvent) IsConsumed() bool {
-	return c.consumed
-}
-
-func (c *UpdateEvent) Consume() {
-	c.consumed = true
-}
-
-func (c *UpdateEvent) String() string {
-	return "UpdateEvent"
-}
-
-//--------------------------------------------------------------------------------
-// FocusRequestEvent
-//--------------------------------------------------------------------------------
-
-// Soll KEIN konkretes Widget, sondern ein Widget an einer bestimmten Position im
-// der Fokus-Reihenfolge ([EventArea.SetFocusOrder]) den Focus erhalten, sind einige
-// symbolische [FocusTarget]'s definieret: [FocusFirst], [FocusLast], [FocusNext] und
-// [FocusPrev].
-type FocusTarget any
-
-var (
-	// Das erste Widget in der Focus-Reihenfolge fokusieren
-	FocusFirst = FocusTarget(&struct{}{})
-	// Das letzte Widget in der Focus-Reihenfolge fokusieren
-	FocusLast = FocusTarget(&struct{}{})
-	// Das nächste Widget in der Focus-Reihenfolge fokusieren
-	FocusNext = FocusTarget(&struct{}{})
-	// Das vorige Widget in der Focus-Reihenfolge fokusieren
-	FocusPrev = FocusTarget(&struct{}{})
-)
-
-// Wird von [github.com/tomet/eui/ui.Window] ausgelöst, wenn ein Widget den
-// Focus anfordert oder [github.com/tomet/eui/ui.Window.FocusNext], usw. aufgerufen wurde.
+// Das hat NICHTS mit dem Widget-Focus zu tun!
 //
-// Wird normalerweise von [github.com/tomet/eui/ui.EventArea] verwendet, da dieses
-// Widget für die Focus-Verwaltung zuständig ist.
-type FocusRequestEvent struct {
-	consumed bool
-
-	// Muß leider `any` und nicht ui.Widget sein,
-	// um eine zyklische Abhängigkeit von [github.com/tomet/eui/ui] zu verhindern!
-	Target FocusTarget
+// Das Event kann auch nicht konsumiert werden.
+type WindowFocusEvent struct{
+	// Hat das Fenster den Focus erhalten (true) oder verloren (false)?
+	Focused bool
 }
 
-func (e *FocusRequestEvent) IsConsumed() bool {
-	return e.consumed
-}
-
-func (e *FocusRequestEvent) Consume() {
-	e.consumed = true
-}
-
-func (e *FocusRequestEvent) String() string {
-	switch e.Target {
-	case FocusNext:
-		return "FocusRequest Next"
-	case FocusPrev:
-		return "FocusRequest Prev"
-	case FocusFirst:
-		return "FocusRequest First"
-	case FocusLast:
-		return "FocusRequest Last"
-	default:
-		return fmt.Sprintf("FocusRequest Target=%v", e.Target)
-	}
-}
-
-//--------------------------------------------------------------------------------
-// FocusChangedEvent
-//--------------------------------------------------------------------------------
-
-// Wird vom [github.com/tomet/button/ui.EventArea] ausgesandt, wenn sich
-// das focusierte Widget (=`Target`) verändert.
-type FocusChangedEvent struct {
-	// Muß leider `any` und nicht ui.Widget sein, da sonst
-	// eine zyklische Abhängigkeit zu `ui` entsteht!
-	Target any
-}
-
-// Prüft, ob `widget` focusiert ist.
-//
-// Muß leider `any` sein, da sonst eine zyklische Abhängigkeit
-// zu `ui` entsteht!
-func (e *FocusChangedEvent) IsFocused(widget any) bool {
-	return e.Target == widget
-}
-
-// Liefert IMMER false, da auch Widget's, welche den Focus verloren
-// haben benachrichtigt werden müssen.
-func (e *FocusChangedEvent) IsConsumed() bool {
+// Liefert immer `false`.
+func (c *WindowFocusEvent) IsConsumed() bool {
 	return false
 }
 
-// Hat keine Funktion (siehe [FocusChangedEvent.IsConsumed]).
-func (e *FocusChangedEvent) Consume() {
+// Wird ignoriert.
+func (c *WindowFocusEvent) Consume() {
 }
 
-func (e *FocusChangedEvent) String() string {
-	return fmt.Sprintf("FocusChanged Target=%v", e.Target)
+func (c *WindowFocusEvent) String() string {
+	return fmt.Sprintf("WindowFocus Focused=%v", c.Focused)
 }
 
 //--------------------------------------------------------------------------------
-// GetFocusedWidget
+// FocusEvent
 //--------------------------------------------------------------------------------
 
-// Wird von [github.com/tomet/eui/ui.Window.FocusedWidget] verwendet
-// um das aktuell fokusierte Widget zu finden.
-//
-// Dieses Event wird dann von [github.com/tomet/eui/ui.EventArea] beantwortet,
-// das dieses Widget für die Focus-Verwaltung zuständig ist.
-type GetFocusedWidgetEvent struct {
-	FocusedWidget any
-
-	consumed bool
+type FocusEvent struct {
+	Focused bool
 }
 
-func (e *GetFocusedWidgetEvent) Consume() {
-	e.consumed = true
+func (e *FocusEvent) IsConsumed() bool {
+	return false
 }
 
-func (e *GetFocusedWidgetEvent) IsConsumed() bool {
-	return e.consumed
+func (e *FocusEvent) Consume() {
 }
 
-func (e *GetFocusedWidgetEvent) String() string {
-	return fmt.Sprintf("GetFocusedWidget FocusedWidget=%v", e.FocusedWidget)
+func (e *FocusEvent) String() string {
+	return fmt.Sprintf("Focus Focused=%v", e.Focused)
 }
+

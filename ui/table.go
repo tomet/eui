@@ -7,6 +7,7 @@ import (
 	"github.com/tomet/eui/geo"
 	"github.com/tomet/eui/keys"
 	"github.com/tomet/eui/theme"
+	"github.com/tomet/quickmatch"
 )
 
 type Table[T comparable] struct {
@@ -14,8 +15,12 @@ type Table[T comparable] struct {
 	h float64
 
 	entries []T
-
 	columns []*TableColumn[T]
+
+	filteredEntries []T
+	filterColumns   []*TableColumn[T]
+	filterPattern   *quickmatch.Pattern
+	matchingRanges  [][]quickmatch.Ranges
 
 	sortColumn *TableColumn[T]
 
@@ -26,6 +31,8 @@ type Table[T comparable] struct {
 
 	currentRow int
 	hoveredRow int
+
+	focused bool
 
 	selection TableSelection[T]
 
@@ -55,6 +62,7 @@ func NewTable[T comparable]() *Table[T] {
 		keys.K.WithAlt():             cmds.Down,
 		keys.I.WithAlt().WithShift(): cmds.PageUp,
 		keys.K.WithAlt().WithShift(): cmds.PageDown,
+		keys.Space:                   cmds.SelectCurrentEntry,
 		keys.A.WithCtrl():            cmds.SelectAll,
 		keys.M.WithAlt(): keys.Chain(keys.KeyMap{
 			keys.A: cmds.Home,
@@ -168,26 +176,20 @@ func (t *Table[T]) ColumnHeaderAt(x, y float64) *TableColumn[T] {
 // Falls mindestens eine der [TableColumn]'s sortierbar ([TableColumn.SetSortable]) ist,
 // wird das `entries`-Slice auch gleich sortiert.
 //
+// Zudem wird [Table.Filter] aufgerufen.
+//
 // [Table.CurrentEntry] und [Table.SelectedEntries] wird VOR dem setzen der Einträge
 // gesichert. Danch werden die Entries gesetzt und sortiert. Dann wird [Table.SetCurrentEntry]
 // und [Table.SetSelectedEntries] mit den zuvor gesicherten Werten wiederhergestellt und
 // mit [Table.JumpToEntry] zum aktuellen Entry gescrollt.
 func (t *Table[T]) SetEntries(entries []T) *Table[T] {
-	selectedEntries := t.selection.Entries()
-	currentEntry := t.CurrentEntry()
-
 	t.entries = entries
 	t.Sort()
-	t.scroller.SetDataRows(len(entries))
-
-	t.selection.Set(selectedEntries...)
-	t.SetCurrentEntry(currentEntry)
-	t.JumpToEntry(currentEntry)
-
+	t.Filter()
 	return t
 }
 
-// Liefert die Entries der Tabelle.
+// Liefert ALLE Entries der Tabelle.
 //
 // Das ist KEINE Kopie der Tabellen-Einträge, sondern das Slice, mit dem
 // Table arbeitet!
@@ -199,19 +201,23 @@ func (t *Table[T]) Entries() []T {
 // kein aktueller Eintrag gewählt ist.
 func (t *Table[T]) CurrentEntry() T {
 	if t.IsValidRow(t.currentRow) {
-		return t.entries[t.currentRow]
+		return t.filteredEntries[t.currentRow]
 	}
 	var none T
 	return none
 }
 
+// Ist ein aktuelle Eintrag ausgewählt?
+func (t *Table[T]) HasCurrentEntry() bool {
+	return t.IsValidRow(t.currentRow)
+}
+
 func (t *Table[T]) SetCurrentEntry(entry T) *Table[T] {
-	t.currentRow = t.FindEntryRow(entry)
-	return t
+	return t.SetCurrentRow(t.FindEntryRow(entry))
 }
 
 func (t *Table[T]) FindEntryRow(entry T) int {
-	for row, tableEntry := range t.entries {
+	for row, tableEntry := range t.filteredEntries {
 		if entry == tableEntry {
 			return row
 		}
@@ -220,19 +226,19 @@ func (t *Table[T]) FindEntryRow(entry T) int {
 }
 
 func (t *Table[T]) FirstEntry() T {
-	if len(t.entries) == 0 {
+	if len(t.filteredEntries) == 0 {
 		var none T
 		return none
 	}
-	return t.entries[0]
+	return t.filteredEntries[0]
 }
 
 func (t *Table[T]) LastEntry() T {
-	if len(t.entries) == 0 {
+	if len(t.filteredEntries) == 0 {
 		var none T
 		return none
 	}
-	return t.entries[len(t.entries)-1]
+	return t.filteredEntries[len(t.filteredEntries)-1]
 }
 
 //--------------------------------------------------------------------------------
@@ -272,7 +278,8 @@ func (t *Table[T]) SortColumn() *TableColumn[T] {
 // explizit aufgerufen werden,
 // um die Sortierung durchzuführen.
 func (t *Table[T]) Sort() *Table[T] {
-	// TODO: Auswahl merken und nach dem Sortieren anpassen.
+	selectedEntries := t.selection.Entries()
+	currentEntry := t.CurrentEntry()
 
 	if column := t.sortColumn; column != nil {
 		if column.binding != nil {
@@ -285,7 +292,97 @@ func (t *Table[T]) Sort() *Table[T] {
 			}
 		}
 	}
+
+	t.selection.Set(selectedEntries...)
+	t.SetCurrentEntry(currentEntry)
+	t.JumpToEntry(currentEntry)
+
 	return t
+}
+
+//--------------------------------------------------------------------------------
+// Filter
+//--------------------------------------------------------------------------------
+
+func (t *Table[T]) SetFilterPattern(p *quickmatch.Pattern) *Table[T] {
+	t.filterPattern = p
+	return t
+}
+
+func (t *Table[T]) FilterPattern() *quickmatch.Pattern {
+	return t.filterPattern
+}
+
+func (t *Table[T]) SetFilterColumns(cols ...*TableColumn[T]) *Table[T] {
+	t.filterColumns = cols
+	return t
+}
+
+func (t *Table[T]) FilterColumns() []*TableColumn[T] {
+	return t.filterColumns
+}
+
+func (t *Table[T]) FilteredEntries() []T {
+	return t.filteredEntries
+}
+
+func (t *Table[T]) Filter() *Table[T] {
+	if t.filterPattern == nil || t.filterPattern.MatchesAll() {
+		t.filteredEntries = t.entries
+		t.matchingRanges = nil
+		t.scroller.SetDataRows(len(t.filteredEntries))
+	} else {
+		var reselectEntries []T
+		savedCurrentEntry := t.CurrentEntry()
+		keepCurrentEntry := false
+		filterCells := make([]string, len(t.filterColumns))
+
+		t.filteredEntries = nil
+		t.matchingRanges = nil
+
+		for _, entry := range t.entries {
+			for colIdx, col := range t.filterColumns {
+				if col.binding != nil {
+					filterCells[colIdx] = col.binding.Text(entry)
+				} else {
+					filterCells[colIdx] = ""
+				}
+			}
+
+			if ok, ranges := t.filterPattern.MatchCells(filterCells); ok {
+				if t.selection.Contains(entry) {
+					reselectEntries = append(reselectEntries, entry)
+				}
+				if entry == savedCurrentEntry {
+					keepCurrentEntry = true
+				}
+				t.filteredEntries = append(t.filteredEntries, entry)
+				t.matchingRanges = append(t.matchingRanges, ranges)
+			}
+		}
+
+		t.scroller.SetDataRows(len(t.filteredEntries))
+
+		t.selection.Set(reselectEntries...)
+		if keepCurrentEntry {
+			t.SetCurrentEntry(savedCurrentEntry)
+		} else {
+			t.SetCurrentEntry(t.FirstEntry())
+		}
+	}
+
+	return t
+}
+
+func (t *Table[T]) GetMatchingRanges(row int, filterCol *TableColumn[T]) quickmatch.Ranges {
+	if row >= 0 && row < len(t.matchingRanges) {
+		for filterColIdx, col := range t.filterColumns {
+			if filterCol == col {
+				return t.matchingRanges[row][filterColIdx]
+			}
+		}
+	}
+	return nil
 }
 
 //--------------------------------------------------------------------------------
@@ -306,11 +403,11 @@ func (t *Table[T]) RowAt(x, y float64) int {
 }
 
 func (t *Table[T]) RowCount() int {
-	return len(t.entries)
+	return len(t.filteredEntries)
 }
 
 func (t *Table[T]) LastRow() int {
-	return len(t.entries) - 1
+	return len(t.filteredEntries) - 1
 }
 
 // Limitiert den Wert der `row` auf einen
@@ -322,7 +419,7 @@ func (t *Table[T]) LimitRow(row int) int {
 
 // Ist `row` eine gültiger Zeilen-Index?
 func (t *Table[T]) IsValidRow(row int) bool {
-	return t.scroller.IsValidRow(row)
+	return row >= 0 && row < len(t.filteredEntries)
 }
 
 //--------------------------------------------------------------------------------
@@ -371,6 +468,7 @@ func (t *Table[T]) CurrentRow() int {
 // Dafür ist [Table.JumpToRow] geeignet.
 func (t *Table[T]) SetCurrentRow(row int) *Table[T] {
 	t.currentRow = t.LimitRow(row)
+	App().RequestRedraw()
 	return t
 }
 
@@ -435,11 +533,11 @@ func (t *Table[T]) DrawRowCells(row int, c *Canvas, a geo.Area) {
 	colWidths := t.calcColWidths(a.W)
 
 	cellArea := a
-	entry := t.entries[row]
+	entry := t.filteredEntries[row]
 
 	for colIdx, col := range t.columns {
 		cellArea.W = colWidths[colIdx]
-		col.drawDataCell(entry, c, cellArea)
+		col.drawDataCell(entry, t.GetMatchingRanges(row, col), c, cellArea)
 		cellArea.X += cellArea.W
 	}
 }
@@ -453,19 +551,19 @@ func (t *Table[T]) DrawRowBackground(row int, c *Canvas, a geo.Area) {
 
 func (t *Table[T]) DrawRowOverlay(row int, c *Canvas, a geo.Area) {
 	color := theme.Gray
-	if Win.IsFocused(t) {
+	if t.focused {
 		color = theme.PrimaryBlue
 	}
 
-	if t.selection.Contains(t.entries[row]) {
+	if t.selection.Contains(t.filteredEntries[row]) {
 		c.SetFillColor(color.WithAlpha(0x90)).
 			FillArea(a)
 	}
 
 	if row == t.currentRow {
 		c.SetStrokeColor(color).
-			SetStrokeWidth(1.0).
-			StrokeArea(a)
+			SetStrokeWidth(2.0).
+			StrokeArea(a.ShrinkAll(1.0))
 	}
 }
 
@@ -591,6 +689,9 @@ func (t *Table[T]) calcMinMaxColumnsWidth() (minW, maxW float64) {
 
 func (t *Table[T]) HandleEvent(event evt.Event) {
 	switch ev := event.(type) {
+	case *evt.FocusEvent:
+		t.focused = ev.Focused
+		return
 	case *evt.ButtonEvent:
 		if ev.IsLeft() && ev.IsPressed() {
 			if row := t.RowAt(ev.Click(1).XY()); row >= 0 {
@@ -598,12 +699,12 @@ func (t *Table[T]) HandleEvent(event evt.Event) {
 				if ev.Modifiers.Shift() {
 					if t.currentRow >= 0 {
 						minRow, maxRow := geo.MinMax(t.LimitRow(t.currentRow), t.LimitRow(row))
-						entries := t.entries[minRow : maxRow+1]
+						entries := t.filteredEntries[minRow : maxRow+1]
 						t.selection.Set(entries...)
 					}
 					t.JumpToRow(row)
 				} else if ev.Modifiers.Ctrl() {
-					entry := t.entries[row]
+					entry := t.filteredEntries[row]
 					if t.selection.Contains(entry) {
 						t.selection.Remove(entry)
 					} else {
@@ -611,12 +712,12 @@ func (t *Table[T]) HandleEvent(event evt.Event) {
 					}
 					t.JumpToRow(row)
 				} else {
-					entry := t.entries[row]
+					entry := t.filteredEntries[row]
 					t.selection.Set(entry)
 					t.JumpToRow(row)
 				}
 				ev.Consume()
-				Win.RequestFocus(t)
+				App().CurrentPage().FocusWidget(t)
 			} else if column := t.ColumnHeaderAt(ev.Click(1).XY()); column != nil {
 				// ein Links-Click auf einen Spalten-Header
 				if column.IsSortable() {
@@ -627,14 +728,18 @@ func (t *Table[T]) HandleEvent(event evt.Event) {
 					}
 					ev.Consume()
 					t.Sort()
+					t.Filter()
 					return
 				}
 			}
 		}
 	case *evt.MouseMovedEvent:
-		t.hoveredRow = t.RowAt(ev.XY())
-		for _, column := range t.columns {
-			column.hovered = column.headerArea.ContainsPoint(ev.Point)
+		if !ev.IsDragging() {
+			t.hoveredRow = t.RowAt(ev.XY())
+			for _, column := range t.columns {
+				column.hovered = column.headerArea.ContainsPoint(ev.Point)
+			}
+			App().RequestRedraw()
 		}
 	case *evt.ShortcutEvent:
 		if t.keyMap.Invoke(ev.Key) {

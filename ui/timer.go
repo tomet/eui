@@ -1,14 +1,8 @@
 package ui
 
-import "time"
-
 type timer struct {
-	timeout  time.Time
+	expired  bool
 	callback func()
-}
-
-func (t *timer) expired() bool {
-	return !time.Now().Before(t.timeout)
 }
 
 func (t *timer) done() bool {

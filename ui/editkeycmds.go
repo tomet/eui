@@ -180,7 +180,7 @@ func (e *EditKeyCmds) IndentOrFocusNext() {
 	if e.edit.TabsEnabled() {
 		e.Indent()
 	} else {
-		Win.FocusNext()
+		App().CurrentPage().FocusNext()
 	}
 }
 
@@ -188,7 +188,7 @@ func (e *EditKeyCmds) UnIndentOrFocusPrev() {
 	if e.edit.TabsEnabled() {
 		e.UnIndent()
 	} else {
-		Win.FocusPrev()
+		App().CurrentPage().FocusPrev()
 	}
 }
 

@@ -50,7 +50,7 @@ func (sb *scrollbar) AddToOffset(amount float64) *scrollbar {
 }
 
 func (sb *scrollbar) AddWheelOffset(amount float64) *scrollbar {
-	return sb.AddToOffset(-amount * 20.0)
+	return sb.AddToOffset(-amount)
 }
 
 func (sb *scrollbar) PositionFactor() float64 {

@@ -1,4 +1,4 @@
-// Mein UI-Framework auf Basis von Ebitengine (https://pkg.go.dev/github.com/hajimehoshi/ebiten/v2).
+// Mein UI-Framework auf Basis von gogpu.
 //
 // Folgende Packages sind enthalten:
 //   - ui ([github.com/tomet/eui/ui]): Widgets, Layouts, Window-Funktionen

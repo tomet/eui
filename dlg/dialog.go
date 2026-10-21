@@ -3,28 +3,23 @@ package dlg
 import (
 	"slices"
 
-	"github.com/tomet/eui/clr"
-	"github.com/tomet/eui/evt"
-	"github.com/tomet/eui/geo"
 	"github.com/tomet/eui/keys"
 	"github.com/tomet/eui/theme"
 	"github.com/tomet/eui/ui"
 )
 
 type Dialog struct {
-	anim *geo.Anim
+	page *ui.Page
 
-	eventArea *ui.EventArea
-	box       *ui.Bar
-	content   *ui.Bar
-	eui   *ui.Bar
+	content *ui.Bar
+	buttons *ui.Bar
 
 	actions []*Action
 	result  Result
 }
 
 func NewDialog() *Dialog {
-	eui := ui.Row().SetWidth(ui.Fit)
+	buttons := ui.Row().SetWidth(ui.Fit)
 	content := ui.VBar().SetWidth(ui.Fit).SetHeight(ui.Fit)
 
 	box := ui.VBar().
@@ -36,23 +31,28 @@ func NewDialog() *Dialog {
 		Add(
 			content,
 			ui.Space(theme.BigSpace),
-			eui,
+			buttons,
 		)
 
-	eventArea := ui.NewEventArea().
-		SetWindowCloseable(false).
-		SetChild(box)
+	background := ui.VBar().Add(
+		ui.Space(-1),
+		box,
+		ui.Space(-1),
+	)
+
+	page := ui.NewPage().
+		SetWindowClosable(false).
+		SetChild(background)
 
 	return &Dialog{
-		eventArea: eventArea,
-		box:       box,
-		content:   content,
-		eui:   eui,
+		page:    page,
+		content: content,
+		buttons: buttons,
 	}
 }
 
 func (dlg *Dialog) KeyMap() keys.KeyMap {
-	return dlg.eventArea.KeyMap
+	return dlg.page.KeyMap()
 }
 
 func (dlg *Dialog) Content() *ui.Bar {
@@ -69,11 +69,11 @@ func (dlg *Dialog) SetActions(actions ...*Action) *Dialog {
 
 func (dlg *Dialog) InvokeAction(action *Action) {
 	dlg.result = action.result
-	dlg.anim = geo.NewAnim().SetReverse(true)
+	ui.App().PopPage()
 }
 
 func (dlg *Dialog) Run() Result {
-	dlg.eui.Clear()
+	dlg.buttons.Clear()
 
 	var btn *ui.Button
 
@@ -91,50 +91,10 @@ func (dlg *Dialog) Run() Result {
 		btn.SetTip(action.tip).
 			SetShortcut(action.shortcut)
 
-		dlg.eui.Add(btn)
+		dlg.buttons.Add(btn)
 	}
 
-	dlg.anim = geo.NewAnim()
-
-	ui.Win.PushLayer(dlg)
-	ui.App.RunNewLoop()
-	ui.Win.PopLayer()
+	ui.App().PushPageOnNewLayer(dlg.page)
 
 	return dlg.result
-}
-
-func (dlg *Dialog) PreferredSize() (w, h float64) {
-	return -1.0, -1.0
-}
-
-func (dlg *Dialog) Draw(c *ui.Canvas, area geo.Area) {
-	c.SetFillColor(clr.Black.WithAlpha(0x80)).
-		FillArea(area)
-
-	if dlg.anim == nil {
-		return
-	}
-
-	boxArea := geo.AreaOfSize(dlg.box.PreferredSize()).CenterInsideOf(area)
-
-	if dlg.anim.IsDone() {
-		if dlg.anim.IsReverse() {
-			dlg.anim = nil
-			ui.App.QuitTopLoop()
-			return
-		}
-	} else {
-		maxYOffset := area.BottomY() - boxArea.Y
-		yOffset := maxYOffset * (1.0 - dlg.anim.EasedProgress())
-		boxArea.Y += yOffset
-		dlg.anim.Step()
-	}
-
-	dlg.box.Draw(c, boxArea)
-}
-
-func (dlg *Dialog) HandleEvent(event evt.Event) {
-	if dlg.anim == nil || dlg.anim.IsDone() {
-		dlg.eventArea.HandleEvent(event)
-	}
 }

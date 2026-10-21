@@ -4,6 +4,7 @@ import (
 	"github.com/tomet/eui/clr"
 	"github.com/tomet/eui/geo"
 	"github.com/tomet/eui/theme"
+	"github.com/tomet/quickmatch"
 )
 
 // Definiert eine Spalte innerhalb einer [Table].
@@ -160,7 +161,7 @@ func (tc *TableColumn[T]) OnDrawDataCell(drawFn func(entry T, c *Canvas, a geo.A
 	return tc
 }
 
-func (tc *TableColumn[T]) drawDataCell(entry T, c *Canvas, a geo.Area) {
+func (tc *TableColumn[T]) drawDataCell(entry T, matchRanges quickmatch.Ranges, c *Canvas, a geo.Area) {
 	if tc.onDrawDataCell == nil && tc.binding == nil {
 		return
 	}
@@ -183,6 +184,27 @@ func (tc *TableColumn[T]) drawDataCell(entry T, c *Canvas, a geo.Area) {
 	if tc.onDrawDataCell != nil {
 		tc.onDrawDataCell(entry, c, a)
 	} else {
+		text := tc.binding.Text(entry)
+
+		if len(matchRanges) > 0 {
+			textArea := geo.AreaOfSize(theme.Font.MeasureLine(text)).
+				AlignInsideOf(a, tc.align)
+
+			runeArea := textArea
+
+			c.SetFillColor(theme.HighlightColor)
+
+			for r, hilight := range matchRanges.HighlightRunesSeq2(text) {
+				runeArea.W = theme.Font.MeasureLineWidth(string(r))
+				if hilight {
+					c.FillArea(runeArea)
+				}
+				runeArea = runeArea.MoveRight(runeArea.W)
+			}
+		}
+
+		//tc.binding.Text(entry)
+
 		c.PrintInsideOf(a, tc.binding.Text(entry))
 	}
 }

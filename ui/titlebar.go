@@ -10,6 +10,9 @@ type titleBar struct {
 	area    geo.Area
 	btnArea geo.Area
 
+	title    string
+	closable bool
+
 	closeHovered bool
 	closePressed bool
 	closeClicked bool
@@ -20,7 +23,7 @@ func (t *titleBar) PreferredSize() (w, h float64) {
 }
 
 func (t *titleBar) HandleEvent(event evt.Event) {
-	if !Win.closeable{
+	if !t.closable {
 		return
 	}
 
@@ -37,8 +40,10 @@ func (t *titleBar) HandleEvent(event evt.Event) {
 		t.closePressed = false
 		if ev.IsLeftSingleClickedOn(t.btnArea) {
 			t.closePressed = true
-			t.closeClicked = true
+			App().onWindowClose()
 			ev.Consume()
+		} else {
+			t.closePressed = false
 		}
 	}
 }
@@ -63,13 +68,13 @@ func (t *titleBar) Draw(c *Canvas, area geo.Area) {
 	}
 
 	crossArea := t.btnArea.ShrinkAll(theme.SmallSpace)
-	
-	if Win.closeable {
+
+	if t.closable {
 		c.SetStrokeColor(theme.White)
 	} else {
 		c.SetStrokeColor(theme.SecondaryBlue)
 	}
-	
+
 	c.SetStrokeWidth(2.0).
 		StrokeRoundLine(crossArea.X, crossArea.Y, crossArea.RightX(), crossArea.BottomY()).
 		StrokeRoundLine(crossArea.X, crossArea.BottomY(), crossArea.RightX(), crossArea.Y)
@@ -77,5 +82,5 @@ func (t *titleBar) Draw(c *Canvas, area geo.Area) {
 	c.SetFont(theme.Font).
 		SetPrintColor(theme.White).
 		SetAlign(geo.CenterLeft).
-		PrintInsideOf(area, Win.title)
+		PrintInsideOf(area, t.title)
 }

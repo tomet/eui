@@ -7,12 +7,20 @@ import (
 )
 
 type tipBar struct {
-	tip     string
+	tip      string
 	shortcut keys.Key
 }
 
 func (tb *tipBar) IsVisible() bool {
 	return tb.tip != "" || tb.shortcut.IsSome()
+}
+
+func (tb *tipBar) Update(tip string, shortcut keys.Key) {
+	if tip != tb.tip || shortcut != tb.shortcut {
+		tb.tip = tip
+		tb.shortcut = shortcut
+		App().RequestRedraw()
+	}
 }
 
 func (tb *tipBar) Reset() {
@@ -34,13 +42,13 @@ func (tb *tipBar) Draw(c *Canvas, area geo.Area) {
 
 	if hasShortcut {
 		shortcutText = tb.shortcut.String()
-		shortcutArea = geo.AreaOfSize(theme.SmallFont.MeasureText(shortcutText))
-		shortcutArea = shortcutArea.GrowLeftRight(theme.SmallSpace)
+		shortcutArea = geo.AreaOfSize(theme.SmallFont.MeasureLine(shortcutText)).
+			GrowAll(theme.SmallSpace)
 		contentW += shortcutArea.W
 	}
 
 	if hasText {
-		textArea = geo.AreaOfSize(theme.SmallFont.MeasureText(tb.tip))
+		textArea = geo.AreaOfSize(theme.SmallFont.MeasureLine(tb.tip))
 		contentW += textArea.W
 	}
 
@@ -66,7 +74,7 @@ func (tb *tipBar) Draw(c *Canvas, area geo.Area) {
 		c.SetFont(theme.SmallFont).
 			SetPrintColor(theme.White).
 			SetAlign(geo.Center).
-			PrintInsideOf(shortcutArea.GrowTopBottom(1.0), shortcutText)
+			PrintInsideOf(shortcutArea, shortcutText)
 	}
 
 	if hasText {

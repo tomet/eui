@@ -4,7 +4,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/tomet/eui/notify"
 )
 
@@ -26,14 +25,6 @@ func AbsoluteCursorPosition() (x, y int) {
 	y, _ = strconv.Atoi(lines[1])
 
 	return x, y
-}
-
-// Liefert die Cursor-Position innerhalb des Fensters.
-//
-// Die linke, obere Ecke des Fenster-Inhalts ist 0, 0.
-func CursorPosition() (x, y float64) {
-	ix, iy := ebiten.CursorPosition()
-	return float64(ix), float64(iy)
 }
 
 // Liefert die Bildschirmgröße in Pixel.

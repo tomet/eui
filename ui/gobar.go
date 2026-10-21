@@ -3,10 +3,8 @@ package ui
 import (
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
-	"time"
 
 	"github.com/tomet/eui/notify"
 	"github.com/tomet/eui/utl"
@@ -15,34 +13,6 @@ import (
 var (
 	notFoundError = errors.New("Not found")
 )
-
-func detectWindowId() {
-	time.Sleep(time.Millisecond * 50)
-
-	interval := 200
-	maxInterval := 5000
-
-	pidOpt := fmt.Sprintf("--pid=%d", os.Getpid())
-
-	for {
-		cmd := exec.Command("gobar", "win", "list", pidOpt, "id")
-		data, err := cmd.CombinedOutput()
-		if err == nil {
-			lines := splitLines(data)
-			if len(lines) == 1 {
-				Win.id = lines[0]
-				return
-			}
-		}
-
-		time.Sleep(time.Millisecond * time.Duration(interval))
-
-		interval *= 2
-		if interval > maxInterval {
-			interval = maxInterval
-		}
-	}
-}
 
 func gobar(args ...any) ([]string, error) {
 	strs := utl.ToStrs(args)

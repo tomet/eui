@@ -72,3 +72,7 @@ func (c Color) IsSome() bool {
 func (c Color) IsNone() bool {
 	return c == NoColor
 }
+
+// func Parse(s string) (Color, error) {
+// 
+// }

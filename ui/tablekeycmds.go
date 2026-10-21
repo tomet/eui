@@ -35,3 +35,9 @@ func (a *TableKeyCmds[T]) End() {
 func (a *TableKeyCmds[T]) SelectAll() {
 	a.t.Selection().Set(a.t.Entries()...)
 }
+
+func (a *TableKeyCmds[T]) SelectCurrentEntry() {
+	if a.t.HasCurrentEntry() {
+		a.t.Selection().Set(a.t.CurrentEntry())
+	}
+}
