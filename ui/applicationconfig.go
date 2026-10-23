@@ -99,8 +99,8 @@ func (cfg *ApplicationConfig) SetWmTitle(title string) *ApplicationConfig {
 }
 
 func (cfg *ApplicationConfig) toGgConfig() gogpu.Config {
-	ggCfg := gogpu.DefaultConfig().
-		WithGraphicsAPI(gogpu.GraphicsAPISoftware)
+	ggCfg := gogpu.DefaultConfig()
+		// WithGraphicsAPI(gogpu.GraphicsAPISoftware)
 
 	// ggCfg := gogpu.DefaultConfig()
 

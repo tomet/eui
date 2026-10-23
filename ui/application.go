@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	_ "github.com/gogpu/gg/gpu"
 	"github.com/gogpu/gg"
 	"github.com/gogpu/gg/integration/ggcanvas"
 	"github.com/gogpu/gogpu"
@@ -38,7 +39,7 @@ type Application struct {
 	defaultTitle    string
 	defaultClosable bool
 
-	ggApp        *gogpu.App
+	ggApp        *gogpu.App 
 	ggAppRunning bool
 	ggWin        *gogpu.Window
 	ggCanvas     *ggcanvas.Canvas
@@ -567,7 +568,7 @@ func (app *Application) onDraw(ctx *gogpu.Context) {
 		}
 
 	})
-
+	
 	if err := app.ggCanvas.Render(ctx.RenderTarget()); err != nil {
 		panic(err)
 	}
