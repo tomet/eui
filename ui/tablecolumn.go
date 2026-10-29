@@ -168,45 +168,45 @@ func (tc *TableColumn[T]) drawDataCell(entry T, matchRanges quickmatch.Ranges, c
 
 	a = a.Shrink(tc.padding)
 
-	defer c.PushClip(a).PopClip()
-
-	fg := theme.White
-	if tc.fgGetter != nil {
-		fg = tc.fgGetter(entry)
-	}
-
-	c.SetAlign(tc.align).
-		SetFont(theme.Font).
-		SetPrintColor(fg).
-		SetStrokeColor(theme.White).
-		SetFillColor(theme.White)
-
-	if tc.onDrawDataCell != nil {
-		tc.onDrawDataCell(entry, c, a)
-	} else {
-		text := tc.binding.Text(entry)
-
-		if len(matchRanges) > 0 {
-			textArea := geo.AreaOfSize(theme.Font.MeasureLine(text)).
-				AlignInsideOf(a, tc.align)
-
-			runeArea := textArea
-
-			c.SetFillColor(theme.HighlightColor)
-
-			for r, hilight := range matchRanges.HighlightRunesSeq2(text) {
-				runeArea.W = theme.Font.MeasureLineWidth(string(r))
-				if hilight {
-					c.FillArea(runeArea)
-				}
-				runeArea = runeArea.MoveRight(runeArea.W)
-			}
+	c.Clipped(a, func() {
+		fg := theme.White
+		if tc.fgGetter != nil {
+			fg = tc.fgGetter(entry)
 		}
 
-		//tc.binding.Text(entry)
+		c.SetAlign(tc.align).
+			SetFont(theme.Font).
+			SetPrintColor(fg).
+			SetStrokeColor(theme.White).
+			SetFillColor(theme.White)
 
-		c.PrintInsideOf(a, tc.binding.Text(entry))
-	}
+		if tc.onDrawDataCell != nil {
+			tc.onDrawDataCell(entry, c, a)
+		} else {
+			text := tc.binding.Text(entry)
+
+			if len(matchRanges) > 0 {
+				textArea := geo.AreaOfSize(theme.Font.MeasureLine(text)).
+					AlignInsideOf(a, tc.align)
+
+				runeArea := textArea
+
+				c.SetFillColor(theme.HighlightColor)
+
+				for r, hilight := range matchRanges.HighlightRunesSeq2(text) {
+					runeArea.W = theme.Font.MeasureLineWidth(string(r))
+					if hilight {
+						c.FillArea(runeArea)
+					}
+					runeArea = runeArea.MoveRight(runeArea.W)
+				}
+			}
+
+			//tc.binding.Text(entry)
+
+			c.PrintInsideOf(a, tc.binding.Text(entry))
+		}
+	})
 }
 
 func (tc *TableColumn[T]) drawHeaderCell(c *Canvas, a geo.Area, sorted bool) {

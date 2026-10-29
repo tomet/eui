@@ -44,13 +44,13 @@ func (l *layer) handleEvent(event evt.Event) {
 }
 
 func (l *layer) pushPage(page *Page) {
-	if len(l.pages) > 0 {
+	l.pages = append(l.pages, page)
+	if len(l.pages) > 1 {
 		l.pageAnim = AnimConfig().
 			OnDone(func() {
 				l.topPage().sendReleaseEvents()
 			}).Start()
 	}
-	l.pages = append(l.pages, page)
 }
 
 func (l *layer) topPage() *Page {

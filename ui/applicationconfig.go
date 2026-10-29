@@ -7,6 +7,11 @@ import (
 	"path/filepath"
 	"time"
 
+	// dieser anonyme Import ist sehr wichtig,
+	// da sonst die GPU-Beschleunigung nicht
+	// aktiviert wird!!!
+	_ "github.com/gogpu/gg/gpu"
+
 	"github.com/gogpu/gogpu"
 	"github.com/tomet/eui/keys"
 )
@@ -37,13 +42,14 @@ func ExecutableName() string {
 	return filepath.Base(name)
 }
 
-// Liefert ein Default-*ApplicationConfig-Objekt.
+// Liefert ein Default-*ApplicationConfig-Objekt, welches
+// dann angepaßt werden kann. Beispiel:
 //
 //			ui.AppConfig().
 //			  SetSize(1000, 900).
 //			  SetMinSize(400, 200).
 //			  SetWmTitle("MySuperiorApp").
-//	       Run(appFn)
+//	          Run(appFn)
 func AppConfig() *ApplicationConfig {
 	return &ApplicationConfig{
 		wmTitle:   ExecutableName(),
@@ -99,10 +105,16 @@ func (cfg *ApplicationConfig) SetWmTitle(title string) *ApplicationConfig {
 }
 
 func (cfg *ApplicationConfig) toGgConfig() gogpu.Config {
-	ggCfg := gogpu.DefaultConfig()
-		// WithGraphicsAPI(gogpu.GraphicsAPISoftware)
-
-	// ggCfg := gogpu.DefaultConfig()
+	// Wichtig: Unbedingt Vulkan als GPU-Schnittstelle verwenden!
+	// GLES funktioniert nicht richtig und Software ist beim Text-Rendering
+	// viel zu langsam!
+	//
+	// Es muß unbedingt ein Vulkan-Treiber installiert sein:
+	// Arch-Pakete: vulkan-intel vulkan-icd-leader und vulkan-tools
+	//
+	// 'vulkaninfo --summary' liefert infos zur Grafikkarte.
+	ggCfg := gogpu.DefaultConfig().
+		WithGraphicsAPI(gogpu.GraphicsAPIVulkan)
 
 	ggCfg.Width = cfg.width
 	ggCfg.Height = cfg.height
@@ -174,16 +186,14 @@ func (cfg *ApplicationConfig) Run(appThreadFn func()) {
 	app.ggApp.OnDraw(app.onDraw)
 	app.ggApp.OnResize(app.onResize)
 	app.ggApp.OnUpdate(app.onUpdate)
-
-	if cfg.minWidth > -1 {
-		// nach dem ersten gerenderten Frame die endgültige Mindestgröße setzen
-		app.AddCallback(func() {
-			app.AddCallback(func() {
-				app.ggApp.SetMinSize(cfg.minWidth, cfg.minHeight)
-			}).RequestUpdate()
+	
+	// die Mindest-Größe erst 1 Sekunde nach dem Start setzen
+	if cfg.minWidth > 0 || cfg.minHeight > 0 {
+		app.AddTimer(time.Millisecond * 1000, func() {
+			app.ggApp.SetMinSize(cfg.minWidth, cfg.minHeight)
 		})
 	}
-
+	
 	application = app
 
 	go func() {

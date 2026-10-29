@@ -8,9 +8,8 @@ import (
 	"sync"
 	"time"
 
-	_ "github.com/gogpu/gg/gpu"
 	"github.com/gogpu/gg"
-	"github.com/gogpu/gg/integration/ggcanvas"
+	_ "github.com/gogpu/gg/gpu"
 	"github.com/gogpu/gogpu"
 	"github.com/gogpu/gpucontext"
 	"github.com/tomet/eui/clr"
@@ -39,11 +38,11 @@ type Application struct {
 	defaultTitle    string
 	defaultClosable bool
 
-	ggApp        *gogpu.App 
+	ggApp        *gogpu.App
 	ggAppRunning bool
 	ggWin        *gogpu.Window
-	ggCanvas     *ggcanvas.Canvas
-	canvas       *Canvas
+
+	canvas *Canvas
 
 	titleBar *titleBar
 	tipBar   tipBar
@@ -165,12 +164,16 @@ func (app *Application) SetDefaultClosable(closable bool) *Application {
 }
 
 func (app *Application) onWindowClose() bool {
+	app.requestWindowClose()
+	return false
+}
+
+func (app *Application) requestWindowClose() {
 	page := app.CurrentPage()
 	if page.closableIsSet {
 		if page.closable {
 			if page.onWindowClose != nil {
-				app.AddCallback(page.onWindowClose).
-					RequestUpdate()
+				page.onWindowClose()
 			} else {
 				app.Quit()
 			}
@@ -178,7 +181,6 @@ func (app *Application) onWindowClose() bool {
 	} else if app.defaultClosable {
 		app.Quit()
 	}
-	return false
 }
 
 //--------------------------------------------------------------------------------
@@ -226,7 +228,6 @@ func (app *Application) RequestRedraw() *Application {
 	defer app.idleMutex.Unlock()
 
 	if app.refreshToken == nil && app.ggApp != nil && app.ggAppRunning {
-		// print("Start redraw animation\n")
 		app.refreshToken = app.ggApp.StartAnimation()
 	}
 
@@ -248,6 +249,7 @@ func (app *Application) RequestUpdate() *Application {
 	if app.refreshToken == nil {
 		app.refreshToken = app.ggApp.StartAnimation()
 	}
+	
 	app.updateRequested = true
 	app.idleRequested = false
 
@@ -310,7 +312,22 @@ func (app *Application) onUpdate(delta float64) {
 		app.ggApp.RequestRedraw()
 	}
 	app.idleMutex.Unlock()
-
+	
+	app.callbacksMutex.Lock()
+	if len(app.callbacks) > 0 {
+		callbacksClone := slices.Clone(app.callbacks)
+		app.callbacks = nil
+		app.callbacksMutex.Unlock()
+		if page := app.CurrentPage(); page != nil {
+			for _, cb := range callbacksClone {
+				page.callbackCh <- cb
+				<-page.ackCh
+			}
+		}
+	} else {
+		app.callbacksMutex.Unlock()
+	}
+	
 	if app.layerAnim.IsDone() {
 		for {
 			inputEvent, ok := app.ggApp.PollInputEvent()
@@ -460,20 +477,6 @@ func (app *Application) onUpdate(delta float64) {
 		}
 	}
 
-	app.callbacksMutex.Lock()
-	if len(app.callbacks) > 0 {
-		callbacksClone := slices.Clone(app.callbacks)
-		app.callbacks = nil
-		app.callbacksMutex.Unlock()
-		if page := app.CurrentPage(); page != nil {
-			for _, cb := range callbacksClone {
-				page.callbackCh <- cb
-				<-page.ackCh
-			}
-		}
-	} else {
-		app.callbacksMutex.Unlock()
-	}
 
 	// In den Callbacks könnte eventuell App().RequestUpdate() oder App().RequestRedraw()
 	// aufgerufen worden sein.
@@ -501,14 +504,8 @@ func (app *Application) onUpdate(delta float64) {
 //--------------------------------------------------------------------------------
 
 func (app *Application) onResize(w, h int) {
-	if app.ggCanvas == nil {
-		app.ggCanvas = ggcanvas.MustNew(app.ggApp.GPUContextProvider(), w, h)
-	} else if w != app.ggCanvas.Width() || h != app.ggCanvas.Height() {
-		err := app.ggCanvas.Resize(w, h)
-		if err != nil {
-			log.Fatal(err)
-		}
-		app.canvas = nil
+	if app.canvas != nil {
+		app.canvas.resize(w, h)
 	}
 }
 
@@ -521,12 +518,20 @@ func (app *Application) onDraw(ctx *gogpu.Context) {
 	app.redrawRequested = false
 	app.idleMutex.Unlock()
 
-	if app.ggCanvas == nil {
-		app.onResize(ctx.Width(), ctx.Height())
+	w, h := ctx.Width(), ctx.Height()
+	if w == 0 || h == 0 {
+		return
 	}
 
-	app.area.W = float64(ctx.Width())
-	app.area.H = float64(ctx.Height())
+	if app.canvas == nil {
+		app.canvas = newCanvas(app.ggApp.GPUContextProvider(), w, h)
+		if gg.Accelerator() == nil {
+			panic("Keine GPU-Beschleunigung geladen? Ist der anonyme Input \"github.com/gogpu/gg/gpu\" vorhanden?")
+		}
+	}
+
+	app.area.W = float64(w)
+	app.area.H = float64(h)
 
 	contentArea := app.area
 	var titleArea geo.Area
@@ -537,41 +542,35 @@ func (app *Application) onDraw(ctx *gogpu.Context) {
 		contentArea = contentArea.ShrinkTop(titleH)
 	}
 
-	app.ggCanvas.Draw(func(ggCtx *gg.Context) {
-		canvas := NewCanvas(ggCtx)
-		
+	app.canvas.drawAndRender(ctx.RenderTarget(), func() {
 		switch len(app.layers) {
 		case 0:
 			// kein Layer vorhanden -> kommt nur beim Beenden der App vor
 		case 1:
-			app.topLayer().draw(canvas, contentArea)
+			app.topLayer().draw(app.canvas, contentArea)
 		default:
 			// die unteren Layer zeichnen
 			for _, layer := range app.layers[:len(app.layers)-1] {
-				layer.draw(canvas, contentArea)
+				layer.draw(app.canvas, contentArea)
 			}
 			progress := app.layerAnim.Progress()
-			canvas.SetFillColor(clr.Black.WithAlpha(uint8(100.0 * progress)))
-			canvas.FillArea(contentArea)
+			app.canvas.SetFillColor(clr.Black.WithAlpha(uint8(255.0 * progress)))
+			app.canvas.ggContext.SetRGB(0, 0, 0)
+			app.canvas.FillArea(contentArea)
 			contentH := contentArea.H
 			contentArea = contentArea.MoveDown(contentH - (contentH * progress))
-			canvas.SetFillColor(theme.White)
-			app.topLayer().draw(canvas, contentArea)
-		}
-		// Tooltips zeichnen
-		if app.tipBar.IsVisible() {
-			app.tipBar.Draw(canvas, contentArea)
+			app.canvas.SetFillColor(theme.White)
+			app.topLayer().draw(app.canvas, contentArea)
 		}
 		// TitleBar zeichnen
 		if app.titleBar != nil {
-			app.titleBar.Draw(canvas, titleArea)
+			app.titleBar.Draw(app.canvas, titleArea)
 		}
-
+		// Tooltips zeichnen
+		if app.tipBar.IsVisible() {
+			app.tipBar.Draw(app.canvas, contentArea)
+		}
 	})
-	
-	if err := app.ggCanvas.Render(ctx.RenderTarget()); err != nil {
-		panic(err)
-	}
 }
 
 //--------------------------------------------------------------------------------
@@ -646,10 +645,10 @@ func (app *Application) pushPageToLayer(page *Page, layer *layer) {
 	oldLayer := app.topLayer()
 
 	if oldLayer != layer {
+		app.layers = append(app.layers, layer)
 		app.layerAnim = AnimConfig().
 			OnDone(oldLayer.topPage().sendReleaseEvents).
 			Start()
-		app.layers = append(app.layers, layer)
 	}
 
 	if oldPage := oldLayer.topPage(); oldPage != nil && !oldPage.eventDone {
@@ -664,6 +663,8 @@ func (app *Application) pushPageToLayer(page *Page, layer *layer) {
 
 func (app *Application) updateTitleBar() {
 	if tb := app.titleBar; tb != nil {
+		tb.closeHovered = false
+		tb.closePressed = false
 		page := app.CurrentPage()
 		if page.titleIsSet {
 			tb.title = page.title

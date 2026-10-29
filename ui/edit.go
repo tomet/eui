@@ -966,13 +966,12 @@ func (e *Edit) Draw(c *Canvas, a geo.Area) {
 	e.scroller.CalculateAreas(e.scroller.DataWidth(), e.scroller.DataWidth(), a)
 
 	e.scroller.Draw(c, a)
-
-	c.PushClip(e.scroller.ViewClipArea())
-	defer c.PopClip()
-
-	for row, rowArea := range e.scroller.RowsAndAreasSeq() {
-		e.drawRow(row, c, rowArea)
-	}
+	
+	c.Clipped(e.scroller.ViewClipArea(), func() {
+		for row, rowArea := range e.scroller.RowsAndAreasSeq() {
+			e.drawRow(row, c, rowArea)
+		}
+	})
 }
 
 func (e *Edit) HandleEvent(event evt.Event) {
@@ -996,6 +995,7 @@ func (e *Edit) HandleEvent(event evt.Event) {
 			if pos := e.PointToPosition(ev.Point); pos >= 0 {
 				e.ClearMark()
 				e.JumpTo(pos)
+				print("Start dragging: ", pos, "\n")
 				ev.StartDragging(e)
 				ev.Consume()
 			}
@@ -1017,13 +1017,16 @@ func (e *Edit) HandleEvent(event evt.Event) {
 		}
 	case *evt.MouseMovedEvent:
 		if ev.IsDraggingSource(e) {
+			print("Dragging ", ev.Point.String(), " ", ev.DragStart.String(), "\n")
 			if startPos := e.PointToPosition(ev.DragStart); startPos >= 0 {
 				if pos := e.PointToPosition(ev.Point); pos >= 0 {
+					print(" Mark from ", startPos, " to ", pos, "\n")
 					if startPos != pos {
 						if !e.HasMark() {
 							e.SetMark(startPos)
 						}
 						e.JumpTo(pos)
+						App().RequestRedraw()
 						ev.Consume()
 					}
 				}

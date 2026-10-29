@@ -180,6 +180,7 @@ func (be *ButtonEvent) StartDragging(sourceWidget any) *ButtonEvent {
 	if be.IsLeft() {
 		be.consumed = true
 		be.DragSource = sourceWidget
+		be.DragStart = be.Point
 	}
 	return be
 }

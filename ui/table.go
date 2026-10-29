@@ -599,25 +599,23 @@ func (t *Table[T]) Draw(c *Canvas, area geo.Area) {
 	var cellArea geo.Area
 
 	if t.scroller.IsHeaderEnabled() {
-		c.PushClip(t.scroller.HeaderClipArea())
+		c.Clipped(t.scroller.HeaderClipArea(), func() {
+			cellArea = t.scroller.HeaderArea()
 
-		cellArea = t.scroller.HeaderArea()
-
-		for i, col := range t.columns {
-			cellArea.W = colWidths[i]
-			sorted := t.sortColumn != nil && col == t.sortColumn
-			padding := geo.SidesLeftRight(1.0)
-			if i == 0 {
-				padding.Left = 0.0
+			for i, col := range t.columns {
+				cellArea.W = colWidths[i]
+				sorted := t.sortColumn != nil && col == t.sortColumn
+				padding := geo.SidesLeftRight(1.0)
+				if i == 0 {
+					padding.Left = 0.0
+				}
+				if i == len(t.columns)-1 {
+					padding.Right = 0.0
+				}
+				col.drawHeaderCell(c, cellArea.Shrink(padding), sorted)
+				cellArea.X += cellArea.W
 			}
-			if i == len(t.columns)-1 {
-				padding.Right = 0.0
-			}
-			col.drawHeaderCell(c, cellArea.Shrink(padding), sorted)
-			cellArea.X += cellArea.W
-		}
-
-		c.PopClip()
+		})
 	}
 
 	// --- Daten-Zellen zeichnen ---
@@ -625,19 +623,17 @@ func (t *Table[T]) Draw(c *Canvas, area geo.Area) {
 	nRows := t.RowCount()
 
 	if nRows > 0 {
-		c.PushClip(t.scroller.ViewClipArea())
-
-		for row, rowArea := range t.scroller.RowsAndAreasSeq() {
-			if t.onDrawRow != nil {
-				t.onDrawRow(row, c, rowArea)
-			} else {
-				t.DrawRowBackground(row, c, rowArea)
-				t.DrawRowCells(row, c, rowArea)
-				t.DrawRowOverlay(row, c, rowArea)
+		c.Clipped(t.scroller.ViewClipArea(), func() {
+			for row, rowArea := range t.scroller.RowsAndAreasSeq() {
+				if t.onDrawRow != nil {
+					t.onDrawRow(row, c, rowArea)
+				} else {
+					t.DrawRowBackground(row, c, rowArea)
+					t.DrawRowCells(row, c, rowArea)
+					t.DrawRowOverlay(row, c, rowArea)
+				}
 			}
-		}
-
-		c.PopClip()
+		})
 	}
 
 }

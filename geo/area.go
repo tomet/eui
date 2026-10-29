@@ -34,7 +34,7 @@ func (a Area) ContainsPosition(x, y float64) bool {
 		return false
 	}
 
-	if x > a.X+a.W || y > a.Y+a.H {
+	if x >= a.X+a.W || y >= a.Y+a.H {
 		return false
 	}
 
@@ -43,6 +43,10 @@ func (a Area) ContainsPosition(x, y float64) bool {
 
 func (a Area) ContainsArea(b Area) bool {
 	return a.ContainsPoint(b.TopLeft()) && a.ContainsPoint(b.BottomRight())
+}
+
+func (a Area) Overlaps(b Area) bool {
+	return a.ContainsPoint(b.TopLeft()) || a.ContainsPoint(b.TopRight()) || a.ContainsPoint(b.BottomLeft()) || a.ContainsPoint(b.BottomRight())
 }
 
 //--------------------------------------------------------------------------------
@@ -114,11 +118,11 @@ func (a Area) BottomRight() Point {
 }
 
 func (a Area) TopRight() Point {
-	return Point{a.X+a.W, a.Y}
+	return Point{a.X + a.W, a.Y}
 }
 
 func (a Area) BottomLeft() Point {
-	return Point{a.X, a.Y+a.H}
+	return Point{a.X, a.Y + a.H}
 }
 
 func (a Area) Center() Point {
@@ -132,20 +136,20 @@ func (a Area) WithTopLeft(p Point) Area {
 }
 
 func (a Area) WithTopRight(p Point) Area {
-	a.X = p.X-a.W
+	a.X = p.X - a.W
 	a.Y = p.Y
 	return a
 }
 
 func (a Area) WithBottomLeft(p Point) Area {
 	a.X = p.X
-	a.Y = p.Y-a.H
+	a.Y = p.Y - a.H
 	return a
 }
 
 func (a Area) WithBottomRight(p Point) Area {
-	a.X = p.X-a.W
-	a.Y = p.Y-a.H
+	a.X = p.X - a.W
+	a.Y = p.Y - a.H
 	return a
 }
 

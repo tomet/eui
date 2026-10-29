@@ -29,21 +29,23 @@ func (t *titleBar) HandleEvent(event evt.Event) {
 
 	switch ev := event.(type) {
 	case *evt.MouseMovedEvent:
-		t.closeHovered = false
+		t.closePressed = false
 		if ev.IsOver(t.area) {
-			if ev.IsOver(t.btnArea) {
-				t.closeHovered = true
-			}
+			t.closeHovered = ev.IsOver(t.btnArea)
+			App().RequestRedraw()
 			ev.Consume()
 		}
 	case *evt.ButtonEvent:
-		t.closePressed = false
 		if ev.IsLeftSingleClickedOn(t.btnArea) {
+			// nach zweitem Cancel bricht App nach durch auf X ab!
 			t.closePressed = true
-			App().onWindowClose()
-			ev.Consume()
+			t.closeHovered = false
+			App().AddCallback(func() {
+				App().requestWindowClose()
+			}).RequestUpdate().RequestRedraw()
 		} else {
 			t.closePressed = false
+			t.closeHovered = false
 		}
 	}
 }
