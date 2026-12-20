@@ -2,23 +2,42 @@ package ui
 
 import (
 	"fmt"
-	"log"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
+	"unsafe"
 
-	"github.com/gogpu/gg"
-	_ "github.com/gogpu/gg/gpu"
-	"github.com/gogpu/gogpu"
-	"github.com/gogpu/gpucontext"
+	"github.com/Zyko0/go-sdl3/sdl"
+	"github.com/Zyko0/go-sdl3/ttf"
 	"github.com/tomet/eui/clr"
-	"github.com/tomet/eui/dbg"
 	"github.com/tomet/eui/evt"
 	"github.com/tomet/eui/geo"
 	"github.com/tomet/eui/keys"
 	"github.com/tomet/eui/theme"
+	"github.com/tomet/inline"
+	"github.com/tomet/must"
 )
+
+/*
+#cgo pkg-config: wayland-client
+#include <wayland-client.h>
+#include "wlr-layer-shell-client-protocol.h"
+
+int layer_init(
+    void *display,
+    void *surface,
+    int position,
+    int thickness
+);
+
+int layer_take_configure(int *width, int *height);
+int layer_is_closed(void);
+int layer_is_configured(void);
+void layer_destroy(void);
+*/
+import "C"
 
 const (
 	// Zeitspanne zwischen zwei Klick, damit
@@ -28,19 +47,27 @@ const (
 	// nach 500ms ohne Aktivität schaltet die App in den Idle-Modus (keine
 	// kontinulierlichen Updates/Redraws mehr).
 	idleDelay = time.Millisecond * 500
+
+	// mit maximial 60 FPS rendern
+	redrawMilliseconds = 16
+	redrawDelay        = time.Millisecond * redrawMilliseconds
+)
+
+var (
+	// ID für das sdl.UserEvent, welches durch Application.WakeUp() in
+	// die sdl-Event-Queue geschoben wird.
+	wakeUpEventId uint32
 )
 
 type Application struct {
+	config ApplicationConfig
+
 	winId string
 
-	area geo.Area
+	window   *sdl.Window
+	renderer *sdl.Renderer
 
-	defaultTitle    string
-	defaultClosable bool
-
-	ggApp        *gogpu.App
-	ggAppRunning bool
-	ggWin        *gogpu.Window
+	firstFrameDrawn bool
 
 	canvas *Canvas
 
@@ -49,25 +76,11 @@ type Application struct {
 
 	layers    []*layer
 	layerAnim *Animation
+	pageAnim  *Animation
 
-	ackFirstLoop chan struct{}
+	animations []*Animation
 
-	// Zeitpunkt des letzen Left-Button-Press Events
-	lastClickTime time.Time
-	// die letzten Left-Button-Press Positionen, mit einem
-	// Abstand von weniger als `doubleClickDuration` Sekunden.
-	// Es werden maximal Tripple-Clicks unterstützt.
-	clicks []geo.Point
-
-	dragStart  geo.Point
-	dragSource any
-
-	idleMutex       sync.Mutex
-	refreshToken    *gogpu.AnimationToken
-	idleTimeout     time.Time
-	idleRequested   bool
-	updateRequested bool
-	redrawRequested bool
+	dragging *evt.Dragging
 
 	callbacks      []func()
 	callbacksMutex sync.Mutex
@@ -79,38 +92,305 @@ type Application struct {
 	// z.B. für Alt-M Key-Chains
 	subKeyMap keys.KeyMap
 
-	quit bool
+	lastActivity time.Time
+	lastRedraw   time.Time
+
+	quitTopLoop bool
+	quit        bool
 }
 
 var (
 	// Es gibt nur EINE Application-Instanz in der gesamten Anwendung.
-	application *Application
+	// App wird durch [ApplicationConfig.StartApp] initialisiert.
+	App *Application
 )
 
-// Liefert das [Application]-Singleton-Objekt.
-//
-// Wurde die Application noch nicht mit [ApplicationConfig.Run] gestartet, wird
-// eine Panic mit einer entsprechenden Meldung ausgegeben.
-func App() *Application {
-	if application == nil {
-		log.Fatal("Application wurde noch nicht mit RunAndSetApp() gestartet!")
+//--------------------------------------------------------------------------------
+// Start
+//--------------------------------------------------------------------------------
+
+func startApplication(cfg *ApplicationConfig) *Application {
+	app := &Application{
+		config: *cfg,
+		layers: []*layer{&layer{}},
 	}
-	return application
-}
 
-//--------------------------------------------------------------------------------
-// Fenstergröße/Position
-//--------------------------------------------------------------------------------
+	sdlPath := filepath.Join("/usr/lib", sdl.Path())
+	ttfPath := filepath.Join("/usr/lib", ttf.Path())
 
-// Liefert die aktuelle Fenstergröße.
-func (app *Application) Size() (w, h int) {
-	return app.ggWin.Size()
-}
+	// SDL3 und SDL3_ttf dynamisch laden.
+	must.Succeed(sdl.LoadLibrary(sdlPath))
+	sdl.SetAppMetadata("", "", cfg.class)
+	must.Succeed(ttf.LoadLibrary(ttfPath))
 
-// Setzt die Position des Fensters.
-func (app *Application) SetPosition(x, y int) *Application {
-	app.ggWin.SetPosition(x, y)
+	must.Succeed(sdl.Init(sdl.INIT_VIDEO | sdl.INIT_EVENTS))
+	must.Succeed(ttf.Init())
+
+	props := must.Succeed2(sdl.NewProperties(map[string]any{
+		"SDL.window.create.title":       cfg.title,
+		"SDL.window.create.width":       int64(cfg.width),
+		"SDL.window.create.height":      int64(cfg.height),
+		"SDL.window.create.resizable":   cfg.resizable,
+		"SDL.window.create.transparent": cfg.transparent,
+	}))
+	defer props.Destroy()
+
+	// Soll die App als LayerShell laufen?
+	if cfg.panelSize > 0 {
+		must.Succeed(props.SetBooleanProperty("SDL.window.create.wayland.surface_role_custom", true))
+	}
+
+	// Das Application-Fenster erzeugen
+	app.window = must.Succeed2(sdl.CreateWindowWithProperties(props))
+
+	if cfg.panelSize > 0 {
+		// Wayland-Objekte aus den SDL-Fenstereigenschaften auslesen.
+		winProps := must.Succeed2(app.window.Properties())
+
+		display := must.NotBeZeroValue(winProps.PointerProperty(
+			sdl.PROP_WINDOW_WAYLAND_DISPLAY_POINTER,
+		))
+
+		surface := must.NotBeZeroValue(winProps.PointerProperty(
+			sdl.PROP_WINDOW_WAYLAND_SURFACE_POINTER,
+		))
+
+		// Layer-Shell-Rolle zuweisen.
+		must.BeZeroValue(C.layer_init(
+			unsafe.Pointer(display),
+			unsafe.Pointer(surface),
+			C.int(cfg.panelSide),
+			C.int(cfg.panelSize),
+		))
+		
+		app.createRenderer()
+		
+		// Auf das erste Configure-Event warten.
+		for C.layer_is_configured() == 0 {
+			time.Sleep(time.Millisecond * 16)
+		}
+		
+		// Neue Fenstergröße übernehmen.
+		var width, height C.int
+		if C.layer_take_configure(&width, &height) != 0 {
+			app.window.SetSize(int32(width), int32(height))
+		}
+	} else {
+		app.createRenderer()
+	}
+
+	// Blend-Mode ändern. Das ist wichtig für das Anti-Aliasing!
+	must.Succeed(app.renderer.SetDrawBlendMode(sdl.BLENDMODE_BLEND))
+
+	// Texteingabe muß gestartet werden. Ansonsten werden keine
+	// EVENT_TEXT_INPUT-Events nicht ausgeliefert.
+	// TODO: eventuell den TextInput nur starten, wenn ein Textfeld
+	// den Focus hat...
+	must.Succeed(app.window.StartTextInput())
+
+	// SDL daran hindern, daß die App durch einen Window-Close-Request des
+	// Windowmanagers geschlossen wird.
+	sdl.SetEventFilter(sdl.NewEventFilter(func(ev *sdl.Event) bool {
+		if ev.Type == sdl.EVENT_QUIT {
+			return false
+		}
+		return true
+	}))
+
+	// die Titlebar auf jeden Fall erzeugen, da sie den aktuellen
+	// Title speichert
+	app.titleBar = newTitleBar()
+
+	// Eine Canvas-Instanz für die gesamte Anwendung
+	app.canvas = &Canvas{}
+
+	// Für Key-Chains (z.B. "Alt-m e")
+	keys.ChainFunc = func(km keys.KeyMap) {
+		app.subKeyMap = km
+	}
+
+	// die globale Singleton-Variable setzen
+	App = app
+
 	return app
+}
+
+func (app *Application) createRenderer() {
+	var err error
+	app.renderer, err = app.window.CreateRenderer(string(app.config.renderer))
+	if err != nil {
+		printWarning("Erzeugen des Renderers fehlgeschlagen (verwende Fallback)", err)
+		// "" als Renderer wählt den ersten, verfügbaren Renderer
+		app.renderer = must.Succeed2(app.window.CreateRenderer(""))
+	}
+	app.renderer.SetDrawBlendMode(sdl.BLENDMODE_BLEND)
+}
+
+func (app *Application) shutdown() {
+	if app.config.panelSize > 0 {
+		if C.layer_is_closed() == 0 {
+			C.layer_destroy()
+		}
+	}
+	texturesCache.clear()
+	if app.renderer != nil {
+		app.renderer.Destroy()
+		app.renderer = nil
+	}
+	if app.window != nil {
+		app.window.Destroy()
+		app.window = nil
+	}
+	ttf.Quit()
+	sdl.Quit()
+}
+
+func (app *Application) loop() {
+	
+	for !(app.quit || app.quitTopLoop) {
+		app.checkAnimations()
+		app.checkCallbacks()
+
+		var event sdl.Event
+		eventReceived := false
+
+		if len(app.animations) > 0 {
+			eventReceived = sdl.WaitEventTimeout(&event, 16)
+			app.lastActivity = time.Now()
+		} else if time.Since(app.lastActivity) > idleDelay {
+			// WaitEvent blockiert, bis ein Event eintrifft.
+			// Mit App.WakeUp() wird ein Event in die Queue geschoben, was
+			// wiederum WaitEvent() aufweckt.
+			// Während WaitEvent() blockiert, ist die CPU-Belastung gleich 0% !!!
+			sdl.WaitEvent(&event)
+			eventReceived = true
+		} else {
+			eventReceived = sdl.WaitEventTimeout(&event, 16)
+		}
+
+		if eventReceived {
+			switch event.Type {
+			case sdl.EVENT_USER:
+				// Da wakeUpEventId der einzige registrierte UserEvent-Typ ist,
+				// ist eine Prüfung unnötig. Der einzige Sinn des Wake-Up-Events ist
+				// es, sdl.WaitEvent() auf zu wecken.
+			case sdl.EVENT_WINDOW_CLOSE_REQUESTED:
+				app.windowCloseRequested()
+			case sdl.EVENT_TEXT_INPUT:
+				if app.skipNextChar {
+					app.skipNextChar = false
+				} else {
+					textInputEvent := event.TextInputEvent()
+					for _, char := range textInputEvent.Text {
+						app.fireEvent(&evt.InputEvent{
+							Char: char,
+						})
+					}
+				}
+			case sdl.EVENT_KEY_DOWN:
+				keyboardEvent := event.KeyboardEvent()
+				if key, found := keysmap[keyboardEvent.Key]; found {
+					mods := sdlKeymodToModifiers(keyboardEvent.Mod)
+					key = key.WithModifiers(mods)
+
+					if app.subKeyMap != nil {
+						if app.subKeyMap.Invoke(key) && key.IsInputKey() {
+							app.skipNextChar = true
+						}
+						app.subKeyMap = nil
+					} else {
+						shortcutEv := &evt.ShortcutEvent{Key: key}
+						app.fireEvent(shortcutEv)
+						if shortcutEv.IsConsumed() && key.IsInputKey() {
+							app.skipNextChar = true
+						}
+					}
+				}
+			case sdl.EVENT_MOUSE_BUTTON_DOWN, sdl.EVENT_MOUSE_BUTTON_UP:
+				sdlEvent := event.MouseButtonEvent()
+				if inline.IsOneOf(sdlEvent.Button, 1, 3) {
+					point := geo.PointAt(int(sdlEvent.X), int(sdlEvent.Y))
+					ev := &evt.ButtonEvent{
+						Point:     point,
+						State:     inline.If(sdlEvent.Down, evt.Pressed, evt.Released),
+						Button:    inline.If(sdlEvent.Button == 1, evt.LeftButton, evt.RightButton),
+						Modifiers: sdlKeymodToModifiers(sdl.GetModState()),
+						Clicks:    int(sdlEvent.Clicks),
+					}
+					app.fireEvent(ev)
+					app.dragging = ev.Dragging()
+				}
+			case sdl.EVENT_WINDOW_FOCUS_LOST, sdl.EVENT_WINDOW_FOCUS_GAINED:
+				app.updateTitleBar()
+			case sdl.EVENT_MOUSE_MOTION:
+				sdlEvent := event.MouseMotionEvent()
+				moveEv := &evt.MouseMovedEvent{
+					Point:    geo.PointAt(int(sdlEvent.X), int(sdlEvent.Y)),
+					Dragging: app.dragging,
+				}
+				app.fireEvent(moveEv)
+				if moveEv.Tip() == nil {
+					app.tipBar.Update(nil)
+				} else {
+					app.tipBar.Update(moveEv.Tip().(*Tip))
+				}
+			case sdl.EVENT_MOUSE_WHEEL:
+				sdlEvent := event.MouseWheelEvent()
+				wheelEv := &evt.MouseWheelEvent{
+					Point:  geo.PointAt(int(sdlEvent.MouseX), int(sdlEvent.MouseY)),
+					Offset: geo.PointAt(int(sdlEvent.IntegerX)*20, int(sdlEvent.IntegerY)*20),
+				}
+				app.fireEvent(wheelEv)
+			}
+
+			// jedes Event gilt als Activity!
+			app.lastActivity = time.Now()
+		}
+
+		if time.Since(app.lastRedraw) >= redrawDelay {
+			// Events können mehrmals pro Millisekunde auftreten (z.B. MouseMotionEvent).
+			// Trotzdem soll nicht öfter als alle 16 ms neu gezeichnet werden!
+			app.draw()
+
+			if !app.firstFrameDrawn {
+				app.firstFrameDrawn = true
+				// die Minimum-Größe des Fensters kann erst NACH dem erscheinen des Fensters
+				// gesetzt werden!
+				if app.config.minWidth > 0 && app.config.minHeight > 0 {
+					app.window.SetMinimumSize(int32(app.config.minWidth), int32(app.config.minHeight))
+				}
+			}
+			
+			app.lastRedraw = time.Now()
+		} 
+	}
+
+	app.quitTopLoop = false
+}
+
+func sdlKeymodToModifiers(sdlMod sdl.Keymod) keys.Modifiers {
+	var mods keys.Modifiers
+	mods.SetCtrl(sdlMod&sdl.KMOD_CTRL != 0)
+	mods.SetAlt(sdlMod&sdl.KMOD_ALT != 0)
+	mods.SetShift(sdlMod&sdl.KMOD_SHIFT != 0)
+	return mods
+}
+
+func (app *Application) quitLoop() {
+	app.quitTopLoop = true
+}
+
+//--------------------------------------------------------------------------------
+// Fenster-Content-Bereich
+//--------------------------------------------------------------------------------
+
+// Liefert den Content-Bereich des Fensters, also der Bereich,
+// der innerhalb der Server-Side-Fensterdekoration liegt.
+//
+// `area.X` und `area.Y` sind dabei immer 0.
+func (app *Application) WindowContentArea() geo.Area {
+	iW, iH := must.Succeed3(app.window.SizeInPixels())
+	return geo.AreaOfSize(int(iW), int(iH))
 }
 
 //--------------------------------------------------------------------------------
@@ -129,12 +409,15 @@ func (app *Application) WindowId() string {
 // Timer
 //--------------------------------------------------------------------------------
 
-// Führt `cb` nach ablauf des Delay's genau einmal aus.
+// Führt `cb` nach Ablauf des Delay's genau einmal aus.
+//
+// `cb` wird im Main-Thread ausgeführt.
+//
+// [Application.AddTimer] ist thread-save.
 func (app *Application) AddTimer(delay time.Duration, cb func()) *Application {
 	go func() {
 		time.Sleep(delay)
 		app.AddCallback(cb)
-		app.RequestUpdate()
 	}()
 	return app
 }
@@ -143,43 +426,32 @@ func (app *Application) AddTimer(delay time.Duration, cb func()) *Application {
 // Title-Bar
 //--------------------------------------------------------------------------------
 
-// Aktiviert/deaktiviert die Titelleiste mit Titel und Close-Button.
-func (app *Application) SetTitlebarEnabled(enabled bool) *Application {
-	if enabled {
-		app.titleBar = &titleBar{}
-	} else {
-		app.titleBar = nil
-	}
-	return app
-}
-
 func (app *Application) SetDefaultTitle(title string) *Application {
-	app.defaultTitle = title
+	app.config.title = title
 	return app
 }
 
 func (app *Application) SetDefaultClosable(closable bool) *Application {
-	app.defaultClosable = closable
+	app.config.closable = closable
 	return app
 }
 
-func (app *Application) onWindowClose() bool {
-	app.requestWindowClose()
-	return false
-}
+func (app *Application) windowCloseRequested() {
+	closable := app.config.closable
 
-func (app *Application) requestWindowClose() {
 	page := app.CurrentPage()
 	if page.closableIsSet {
-		if page.closable {
-			if page.onWindowClose != nil {
-				page.onWindowClose()
-			} else {
-				app.Quit()
-			}
+		closable = page.closable
+	}
+
+	if closable {
+		if page.onWindowClose != nil {
+			page.onWindowClose()
+		} else if app.config.onWindowClose != nil {
+			app.config.onWindowClose()
+		} else {
+			app.Quit()
 		}
-	} else if app.defaultClosable {
-		app.Quit()
 	}
 }
 
@@ -218,53 +490,62 @@ func (app *Application) Adjust() *Application {
 }
 
 //--------------------------------------------------------------------------------
-// RequestRedraw/Update
+// Animations
 //--------------------------------------------------------------------------------
 
-// Fordert einen Render-Durchlauf an. So bald wie möglich werden
-// die [Widget.Draw]-Methoden im Render-Thread aufgerufen.
-func (app *Application) RequestRedraw() *Application {
-	app.idleMutex.Lock()
-	defer app.idleMutex.Unlock()
+func (app *Application) startAnimation(anim *Animation) {
+	app.animations = append(app.animations, anim)
+}
 
-	if app.refreshToken == nil && app.ggApp != nil && app.ggAppRunning {
-		app.refreshToken = app.ggApp.StartAnimation()
+func (app *Application) checkAnimations() {
+	for _, anim := range app.animations {
+		anim.checkIfDone()
 	}
 
-	app.redrawRequested = true
-	app.idleRequested = false
-
-	app.ggApp.RequestRedraw()
-
-	return app
+	app.animations = slices.DeleteFunc(app.animations, (*Animation).IsDone)
 }
+
+//--------------------------------------------------------------------------------
+// Update
+//--------------------------------------------------------------------------------
 
 // Weckt die [Application] auf so daß z.B.
 // die mit [Application.AddCallback] hinzugefügten Callbacks innerhalb
-// des Application-Threads aufgerufen werden.
-func (app *Application) RequestUpdate() *Application {
-	app.idleMutex.Lock()
-	defer app.idleMutex.Unlock()
-
-	if app.refreshToken == nil {
-		app.refreshToken = app.ggApp.StartAnimation()
-	}
-	
-	app.updateRequested = true
-	app.idleRequested = false
-
+// des Application-Threads aufgerufen werden oder die UI neu gezeichnet wird.
+func (app *Application) WakeUp() *Application {
+	var event sdl.Event
+	event.Type = sdl.EVENT_USER
+	sdl.PushEvent(&event)
 	return app
 }
+
+//--------------------------------------------------------------------------------
+// Callbacks
+//--------------------------------------------------------------------------------
 
 // Fügt eine neue Callback-Funktion hinzu, die beim nächsten Update innerhalb
 // des Application-Threads aufgerufen wird.
 //
-// Mit [Application.RequestUpdate] kann ein Update angefordert werden.
+// Ruft [Application.WakeUp] auf, so daß das Callback auch aufgerufen wird.
+//
+// Ist Thread-sicher.
 func (app *Application) AddCallback(cb func()) *Application {
 	app.callbacksMutex.Lock()
 	defer app.callbacksMutex.Unlock()
 	app.callbacks = append(app.callbacks, cb)
+	app.WakeUp()
 	return app
+}
+
+func (app *Application) checkCallbacks() {
+	app.callbacksMutex.Lock()
+	callbacks := slices.Clone(app.callbacks)
+	app.callbacks = app.callbacks[:0]
+	defer app.callbacksMutex.Unlock()
+
+	for _, cb := range callbacks {
+		cb()
+	}
 }
 
 //--------------------------------------------------------------------------------
@@ -273,7 +554,7 @@ func (app *Application) AddCallback(cb func()) *Application {
 
 // Ist das Application-Fenster aktiv (hat den Focus)?
 func (app *Application) IsActive() bool {
-	return app.ggApp.HasFocus()
+	return (app.window.Flags() & sdl.WINDOW_INPUT_FOCUS) != 0
 }
 
 //--------------------------------------------------------------------------------
@@ -282,295 +563,61 @@ func (app *Application) IsActive() bool {
 
 // Beendet die gesamte Anwendung.
 func (app *Application) Quit() {
-	app.AddCallback(func() {
-		for _, layer := range app.layers {
-			for _, page := range layer.pages {
-				page.quit()
-			}
-		}
-	}).RequestUpdate()
+	app.quit = true
 }
 
 //--------------------------------------------------------------------------------
-// gogpu.App().OnUpdate
+// draw
 //--------------------------------------------------------------------------------
 
-// Wird immer dann aufgerufen, wenn ein oder mehrere Events ausgelöst wurden.
-//
-// Wenn eine Animation läuft (siehe [AnimationConfig.Start]), wird onUpdate() etwa alle
-// 1/60 Sekunden aufgerufen.
-//
-// onUpdate() und onDraw() laufen zwar in verschiedenen Threads (Main und Render-Thread), sind
-// aber synchronisiert! onDraw() wird immer erst nach dem Ende von onUpdate() aufgerufen, falls
-// RequestRedraw() aufgerufen wurde!
-func (app *Application) onUpdate(delta float64) {
-	// App().updateRequested() führte dazu, daß onUpdate() aufgerufen wurde.
-	// app.updateRequested zurücksetzten und am Ende von onUpdate() ggf. die WakeupAnimation stoppen.
-	app.idleMutex.Lock()
-	app.updateRequested = false
-	if app.redrawRequested {
-		app.ggApp.RequestRedraw()
-	}
-	app.idleMutex.Unlock()
+func (app *Application) draw() {
+	contentArea := app.WindowContentArea()
 	
-	app.callbacksMutex.Lock()
-	if len(app.callbacks) > 0 {
-		callbacksClone := slices.Clone(app.callbacks)
-		app.callbacks = nil
-		app.callbacksMutex.Unlock()
-		if page := app.CurrentPage(); page != nil {
-			for _, cb := range callbacksClone {
-				page.callbackCh <- cb
-				<-page.ackCh
-			}
-		}
+	canvas := app.canvas
+	canvas.clips = canvas.clips[:0]
+
+	if app.config.transparent {
+		canvas.Clear(clr.Color{A: 0})
 	} else {
-		app.callbacksMutex.Unlock()
+		canvas.Clear(clr.Black)
 	}
-	
-	if app.layerAnim.IsDone() {
-		for {
-			inputEvent, ok := app.ggApp.PollInputEvent()
-			if !ok {
-				break
-			}
 
-			switch ev := inputEvent.(type) {
-			case gpucontext.KeyEvent:
-				if !ev.Pressed {
-					continue
-				}
+	if app.config.titleBarEnabled {
+		titleBarArea := contentArea.TopInsideBar(theme.RowHeight)
+		contentArea = contentArea.ShrinkTop(theme.RowHeight)
+		app.titleBar.Draw(canvas, titleBarArea)
+	}
 
-				key, found := keysmap[ev.Key]
-				if !found {
-					continue
-				}
+	const maxAlpha = 0x70
 
-				firesCharEvent := key.IsInputKey()
-
-				if (ev.Mods & gpucontext.ModShift) != 0 {
-					key = key.WithShift()
-				}
-				if (ev.Mods & gpucontext.ModControl) != 0 {
-					key = key.WithCtrl()
-					app.skipNextChar = firesCharEvent
-				}
-				if (ev.Mods & gpucontext.ModAlt) != 0 {
-					key = key.WithAlt()
-					app.skipNextChar = firesCharEvent
-				}
-
-				if app.subKeyMap != nil {
-					cmd := app.subKeyMap[key]
-					app.subKeyMap = nil
-					if cmd != nil {
-						cmd()
-					}
-					app.skipNextChar = true
-				} else {
-					shortcutEv := &evt.ShortcutEvent{Key: key}
-
-					if widget := App().CurrentPage().FocusedWidget(); widget != nil {
-						widget.HandleEvent(shortcutEv)
-					}
-
-					if !shortcutEv.IsConsumed() {
-						App().fireEvent(shortcutEv)
-					}
-
-					if shortcutEv.IsConsumed() {
-						app.skipNextChar = firesCharEvent
-					}
-				}
-			case gpucontext.CharEvent:
-				if app.skipNextChar {
-					app.skipNextChar = false
-				} else if widget := App().CurrentPage().FocusedWidget(); widget != nil {
-					widget.HandleEvent(&evt.InputEvent{
-						Char: ev.Char,
-					})
-				}
-			case gpucontext.ScrollEvent:
-				wheelEv := &evt.MouseWheelEvent{
-					Point:  geo.PointAt(ev.X, ev.Y),
-					Offset: geo.Point{X: -ev.DeltaX, Y: -ev.DeltaY},
-				}
-				app.fireEvent(wheelEv)
-				if wheelEv.IsConsumed() {
-					app.RequestRedraw()
-				}
-			case gpucontext.PointerEvent:
-				mousePoint := geo.PointAt(ev.X, ev.Y)
-				switch ev.Type {
-				case gpucontext.PointerMove:
-					e := &evt.MouseMovedEvent{
-						Point:      mousePoint,
-						DragSource: app.dragSource,
-						DragStart:  app.dragStart,
-					}
-					app.fireEvent(e)
-					app.tipBar.Update(e.Tip, e.Shortcut)
-					app.RequestRedraw()
-				case gpucontext.PointerDown:
-					if ev.Button == gpucontext.ButtonLeft {
-						mods := keys.NoModifiers
-
-						if ev.Modifiers.HasAlt() {
-							mods = mods.WithAlt()
-						}
-						if ev.Modifiers.HasControl() {
-							mods = mods.WithCtrl()
-						}
-						if ev.Modifiers.HasShift() {
-							mods = mods.WithShift()
-						}
-						elapsed := time.Since(app.lastClickTime)
-						app.lastClickTime = time.Now()
-						clicks := app.clicks
-						if elapsed < doubleClickDuration {
-							clicks = append(clicks, mousePoint)
-							if len(clicks) >= 3 {
-								app.clicks = nil
-							}
-						} else {
-							clicks = []geo.Point{mousePoint}
-							app.clicks = clicks
-						}
-						btnEv := &evt.ButtonEvent{
-							Point:     mousePoint,
-							Button:    evt.LeftButton,
-							State:     evt.Pressed,
-							Modifiers: mods,
-							Clicks:    clicks,
-						}
-						app.fireEvent(btnEv)
-						app.dragStart = btnEv.DragStart
-						app.dragSource = btnEv.DragSource
-					} else if ev.Button == gpucontext.ButtonRight {
-						app.fireEvent(&evt.ButtonEvent{
-							Point:  mousePoint,
-							Button: evt.RightButton,
-							State:  evt.Pressed,
-							Clicks: []geo.Point{mousePoint},
-						})
-						app.dragSource = nil
-					}
-				case gpucontext.PointerUp:
-					if ev.Button == gpucontext.ButtonLeft {
-						app.fireEvent(&evt.ButtonEvent{
-							Point:      mousePoint,
-							Button:     evt.LeftButton,
-							State:      evt.Released,
-							DragStart:  app.dragStart,
-							DragSource: app.dragSource,
-						})
-					} else if ev.Button == gpucontext.ButtonRight {
-						app.fireEvent(&evt.ButtonEvent{
-							Point:  mousePoint,
-							Button: evt.RightButton,
-							State:  evt.Released,
-						})
-					}
-					app.dragSource = nil
-				}
-			}
+	if app.layerAnim.IsRunning() {
+		for _, bgLayer := range app.backgroundLayers() {
+			bgLayer.draw(canvas, contentArea)
 		}
-	}
+		progress := app.layerAnim.Progress()
 
+		canvas.SetFillColor(clr.Black.WithAlpha(uint8(geo.Round(maxAlpha * progress)))).
+			FillArea(contentArea)
 
-	// In den Callbacks könnte eventuell App().RequestUpdate() oder App().RequestRedraw()
-	// aufgerufen worden sein.
-	app.idleMutex.Lock()
-	if !app.updateRequested && !app.redrawRequested {
-		// falls das refreshToken noch aktiv ist, ist die App noch nicht Idle!
-		if app.refreshToken != nil {
-			if app.idleRequested {
-				if time.Until(app.idleTimeout) < 0 {
-					app.refreshToken.Stop()
-					app.refreshToken = nil
-					app.idleRequested = false
-				}
-			} else {
-				app.idleRequested = true
-				app.idleTimeout = time.Now().Add(idleDelay)
-			}
+		topLayerArea := contentArea.MoveDown(contentArea.H - geo.Round(float64(contentArea.H)*progress))
+
+		app.topLayer().draw(canvas, topLayerArea)
+	} else if len(app.layers) == 1 {
+		app.topLayer().draw(canvas, contentArea)
+	} else {
+		for _, bgLayer := range app.backgroundLayers() {
+			bgLayer.draw(canvas, contentArea)
 		}
-	}
-	app.idleMutex.Unlock()
-}
 
-//--------------------------------------------------------------------------------
-// gogpu.App().OnResize
-//--------------------------------------------------------------------------------
+		canvas.SetFillColor(clr.Black.WithAlpha(maxAlpha)).
+			FillArea(contentArea)
 
-func (app *Application) onResize(w, h int) {
-	if app.canvas != nil {
-		app.canvas.resize(w, h)
-	}
-}
-
-//--------------------------------------------------------------------------------
-// gogpu.App().OnDraw
-//--------------------------------------------------------------------------------
-
-func (app *Application) onDraw(ctx *gogpu.Context) {
-	app.idleMutex.Lock()
-	app.redrawRequested = false
-	app.idleMutex.Unlock()
-
-	w, h := ctx.Width(), ctx.Height()
-	if w == 0 || h == 0 {
-		return
+		app.topLayer().draw(canvas, contentArea)
 	}
 
-	if app.canvas == nil {
-		app.canvas = newCanvas(app.ggApp.GPUContextProvider(), w, h)
-		if gg.Accelerator() == nil {
-			panic("Keine GPU-Beschleunigung geladen? Ist der anonyme Input \"github.com/gogpu/gg/gpu\" vorhanden?")
-		}
-	}
+	app.tipBar.Draw(canvas, contentArea)
 
-	app.area.W = float64(w)
-	app.area.H = float64(h)
-
-	contentArea := app.area
-	var titleArea geo.Area
-
-	if app.titleBar != nil {
-		_, titleH := app.titleBar.PreferredSize()
-		titleArea = contentArea.TopInsideBar(titleH)
-		contentArea = contentArea.ShrinkTop(titleH)
-	}
-
-	app.canvas.drawAndRender(ctx.RenderTarget(), func() {
-		switch len(app.layers) {
-		case 0:
-			// kein Layer vorhanden -> kommt nur beim Beenden der App vor
-		case 1:
-			app.topLayer().draw(app.canvas, contentArea)
-		default:
-			// die unteren Layer zeichnen
-			for _, layer := range app.layers[:len(app.layers)-1] {
-				layer.draw(app.canvas, contentArea)
-			}
-			progress := app.layerAnim.Progress()
-			app.canvas.SetFillColor(clr.Black.WithAlpha(uint8(255.0 * progress)))
-			app.canvas.ggContext.SetRGB(0, 0, 0)
-			app.canvas.FillArea(contentArea)
-			contentH := contentArea.H
-			contentArea = contentArea.MoveDown(contentH - (contentH * progress))
-			app.canvas.SetFillColor(theme.White)
-			app.topLayer().draw(app.canvas, contentArea)
-		}
-		// TitleBar zeichnen
-		if app.titleBar != nil {
-			app.titleBar.Draw(app.canvas, titleArea)
-		}
-		// Tooltips zeichnen
-		if app.tipBar.IsVisible() {
-			app.tipBar.Draw(app.canvas, contentArea)
-		}
-	})
+	app.renderer.Present()
 }
 
 //--------------------------------------------------------------------------------
@@ -583,15 +630,10 @@ func (app *Application) fireEvent(event evt.Event) {
 		return
 	}
 
-	switch ev := event.(type) {
-	case *evt.ShortcutEvent:
-		dbg.Info(DebugShortcuts, ev)
-	case *evt.ButtonEvent:
-		dbg.Info(DebugButtons, ev)
-	case *evt.InputEvent:
-		dbg.Info(DebugInput, ev)
-	case *evt.WindowCloseEvent:
-		dbg.Info(DebugWindowClose, ev)
+	// Solange ein Layer/Pages eingeblendet/ausgeblendet werden, keine Events
+	// ausliefern!
+	if app.layerAnim.IsRunning() || app.pageAnim.IsRunning() {
+		return
 	}
 
 	// die TitleBar bekommt alle Events zuerst
@@ -602,9 +644,8 @@ func (app *Application) fireEvent(event evt.Event) {
 		}
 	}
 
-	if page := app.CurrentPage(); page != nil {
-		page.eventCh <- event
-		<-page.ackCh
+	if topLayer := app.topLayer(); topLayer != nil {
+		topLayer.handleEvent(event)
 	}
 }
 
@@ -612,7 +653,7 @@ func (app *Application) fireEvent(event evt.Event) {
 // Layer/Pages
 //--------------------------------------------------------------------------------
 
-// Liefert die aktuelle Page.
+// Liefert die aktuelle Page. Also die Top-Page des Top-Layers.
 func (app *Application) CurrentPage() *Page {
 	return app.topLayer().topPage()
 }
@@ -620,11 +661,33 @@ func (app *Application) CurrentPage() *Page {
 // Zeigt eine neue Seite an. Die Funktion kehrt erst zurück, sobald
 // die Page wieder mit [Application.PopPage] geschlossen wird.
 func (app *Application) PushPage(page *Page) *Application {
-	app.pushPageToLayer(page, app.topLayer())
+	topLayer := app.topLayer()
+	isRootPage := len(app.layers) == 1 && len(topLayer.pages) == 0
+
+	topLayer.pages = append(topLayer.pages, page)
+
+	page.pushing()
+
+	if isRootPage {
+		// die Root-Page wird nur beim App-Start gepusht!
+		app.updateTitleBar()
+		app.draw()
+		page.pushed()
+	} else {
+		app.pageAnim = AnimConfig().
+			OnDone(func() {
+				app.updateTitleBar()
+				page.pushed()
+			}).
+			Start()
+	}
+
+	app.loop()
+
 	return app
 }
 
-// Erzeugt einen neuen Layer und setzt `firstPage` als erste Page diese
+// Erzeugt einen neuen Layer und setzt `firstPage` als erste Page dieses
 // neuen Layers.
 //
 // Um den Layer wieder zu schließen, müssen mit [Application.PopPage] alle Pages
@@ -632,78 +695,103 @@ func (app *Application) PushPage(page *Page) *Application {
 //
 // Ein Beispiel für einen Layer ist [github.com/tomet/eui/dlg/Dialog].
 func (app *Application) PushPageOnNewLayer(firstPage *Page) *Application {
-	app.pushPageToLayer(firstPage, newLayer())
+	newTopLayer := &layer{
+		pages: []*Page{firstPage},
+	}
+	oldTopLayer := app.topLayer()
+
+	firstPage.pushing()
+
+	app.layers = append(app.layers, newTopLayer)
+
+	app.layerAnim = AnimConfig().
+		OnDone(func() {
+			oldTopLayer.topPage().sendReleaseEvents()
+			app.updateTitleBar()
+			firstPage.pushed()
+		}).
+		Start()
+
+	app.loop()
+
 	return app
 }
 
-func (app *Application) pushPageToLayer(page *Page, layer *layer) {
-	if app.ackFirstLoop != nil {
-		app.ackFirstLoop <- struct{}{}
-		app.ackFirstLoop = nil
-	}
-
-	oldLayer := app.topLayer()
-
-	if oldLayer != layer {
-		app.layers = append(app.layers, layer)
-		app.layerAnim = AnimConfig().
-			OnDone(oldLayer.topPage().sendReleaseEvents).
-			Start()
-	}
-
-	if oldPage := oldLayer.topPage(); oldPage != nil && !oldPage.eventDone {
-		oldPage.eventDone = true
-		oldPage.ackCh <- struct{}{}
-	}
-
-	layer.pushPage(page)
-	app.updateTitleBar()
-	page.run()
-}
-
 func (app *Application) updateTitleBar() {
-	if tb := app.titleBar; tb != nil {
-		tb.closeHovered = false
-		tb.closePressed = false
-		page := app.CurrentPage()
-		if page.titleIsSet {
-			tb.title = page.title
-		} else {
-			tb.title = app.defaultTitle
-		}
-		if page.closableIsSet {
-			tb.closable = page.closable
-		} else {
-			tb.closable = app.defaultClosable
-		}
-		app.RequestRedraw()
+	tb := app.titleBar
+
+	tb.windowIsFocused = app.IsWindowFocused()
+	tb.closeHovered = false
+	tb.closePressed = false
+
+	page := app.CurrentPage()
+
+	title := inline.If(page.titleIsSet, page.title, app.config.title)
+	if tb.title != title {
+		tb.title = title
+		app.window.SetTitle(title)
+	}
+
+	if page.closableIsSet {
+		tb.closable = page.closable
+	} else {
+		tb.closable = app.config.closable
 	}
 }
 
 // Schließt die aktuelle Page wieder. Sobald die letzte Page des ersten Layers
 // geschlossen wird, wird die Anwendung beendet.
 func (app *Application) PopPage() {
-	if len(app.topLayer().pages) > 1 {
-		app.topLayer().popPage()
-	} else if len(app.layers) <= 1 {
-		app.CurrentPage().quit()
+	topLayer := app.topLayer()
+
+	page := topLayer.topPage()
+	page.popping()
+
+	if len(topLayer.pages) == 1 {
+		if len(app.layers) == 1 {
+			// Layer ist der Root-Layer: das beenden der letzten
+			// Page beendet die App
+			page.popped()
+			app.quitLoop()
+		} else {
+			app.layerAnim = AnimConfig().
+				SetReverse(true).
+				OnDone(func() {
+					app.layers = app.layers[:len(app.layers)-1]
+					app.updateTitleBar()
+					app.quitLoop()
+					page.popped()
+				}).
+				Start()
+		}
 	} else {
-		page := app.CurrentPage()
-		app.layerAnim = AnimConfig().
+		app.pageAnim = AnimConfig().
 			SetReverse(true).
 			OnDone(func() {
-				app.layers = app.layers[:len(app.layers)-1]
-				app.RequestRedraw()
-				page.quit()
+				topLayer.pages = topLayer.pages[:len(topLayer.pages)-1]
+				topLayer.topPage().sendReleaseEvents()
 				app.updateTitleBar()
+				app.quitLoop()
+				page.popped()
 			}).
 			Start()
 	}
 }
 
-// Liefert den aktuellen obersten Layer
+// Liefert den aktuellen obersten Layer.
+// Es gibt IMMER mindestens einen Layer.
 func (app *Application) topLayer() *layer {
 	return app.layers[len(app.layers)-1]
+}
+
+// Liefert alle Layer, die unterhalb des Top-Layers liegen.
+func (app *Application) backgroundLayers() []*layer {
+	return app.layers[:len(app.layers)-1]
+}
+
+// Hat das Application-Window den Focus bzw. ist aktiviert?
+func (app *Application) IsWindowFocused() bool {
+	return (app.window.Flags() & sdl.WINDOW_INPUT_FOCUS) != 0
 }
 
 //--------------------------------------------------------------------------------
@@ -711,16 +799,10 @@ func (app *Application) topLayer() *layer {
 //--------------------------------------------------------------------------------
 
 func (app *Application) SetFullscreen(enabled bool) *Application {
-	if app.ggApp != nil {
-		app.ggApp.SetFullscreen(enabled)
-		app.RequestRedraw()
-	}
+	app.window.SetFullscreen(enabled)
 	return app
 }
 
 func (app *Application) IsFullscreen() bool {
-	if app.ggApp != nil {
-		return app.ggApp.IsFullscreen()
-	}
-	return false
+	return (app.window.Flags() & sdl.WINDOW_FULLSCREEN) != 0
 }

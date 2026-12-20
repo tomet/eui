@@ -69,7 +69,7 @@ func (dlg *Dialog) SetActions(actions ...*Action) *Dialog {
 
 func (dlg *Dialog) InvokeAction(action *Action) {
 	dlg.result = action.result
-	ui.App().PopPage()
+	ui.App.PopPage()
 }
 
 func (dlg *Dialog) Run() Result {
@@ -88,13 +88,13 @@ func (dlg *Dialog) Run() Result {
 			btn = ui.NewButton(action.text, cb)
 		}
 
-		btn.SetTip(action.tip).
+		btn.SetTipText(action.tip).
 			SetShortcut(action.shortcut)
 
 		dlg.buttons.Add(btn)
 	}
 
-	ui.App().PushPageOnNewLayer(dlg.page)
+	ui.App.PushPageOnNewLayer(dlg.page)
 
 	return dlg.result
 }

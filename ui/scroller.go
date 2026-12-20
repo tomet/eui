@@ -2,7 +2,6 @@ package ui
 
 import (
 	"iter"
-	"math"
 
 	"github.com/tomet/eui/evt"
 	"github.com/tomet/eui/geo"
@@ -10,15 +9,15 @@ import (
 )
 
 type Scroller struct {
-	headerHeight   float64
+	headerHeight   int
 	headerClipArea geo.Area
 	headerArea     geo.Area
 
 	viewClipArea geo.Area
 	viewArea     geo.Area
 
-	dataHeight float64
-	rowHeight  float64
+	dataHeight int
+	rowHeight  int
 
 	hScrollbar        *scrollbar
 	hScrollbarVisible bool
@@ -55,7 +54,7 @@ func PixelScroller() *Scroller {
 //
 // [Scroller.ViewClipArea] clippt diesen Bereich dann nochmals, damit angeschnittene
 // Zeilen und das horizontale Scrolling realisiert werden kann.
-func RowScroller(rowHeight float64) *Scroller {
+func RowScroller(rowHeight int) *Scroller {
 	return PixelScroller().SetRowHeight(rowHeight)
 }
 
@@ -63,7 +62,7 @@ func RowScroller(rowHeight float64) *Scroller {
 // Header
 //--------------------------------------------------------------------------------
 
-func (s *Scroller) SetHeaderHeight(size float64) *Scroller {
+func (s *Scroller) SetHeaderHeight(size int) *Scroller {
 	s.headerHeight = size
 	return s
 }
@@ -72,26 +71,26 @@ func (s *Scroller) IsHeaderEnabled() bool {
 	return s.headerHeight != 0.0
 }
 
-func (s *Scroller) HeaderHeight() float64 {
+func (s *Scroller) HeaderHeight() int {
 	return s.headerHeight
 }
 
-func (s *Scroller) SetDataWidth(size float64) *Scroller {
+func (s *Scroller) SetDataWidth(size int) *Scroller {
 	s.hScrollbar.dataSize = size
 	return s
 }
 
-func (s *Scroller) DataWidth() float64 {
+func (s *Scroller) DataWidth() int {
 	return s.hScrollbar.dataSize
 }
 
-func (s *Scroller) SetDataHeight(size float64) *Scroller {
+func (s *Scroller) SetDataHeight(size int) *Scroller {
 	s.dataHeight = size
 	s.vScrollbar.dataSize = size
 	return s
 }
 
-func (s *Scroller) DataHeight() float64 {
+func (s *Scroller) DataHeight() int {
 	return s.dataHeight
 }
 
@@ -103,12 +102,12 @@ func (s *Scroller) IsRowModeEnabled() bool {
 	return s.rowHeight > 0.0
 }
 
-func (s *Scroller) SetRowHeight(size float64) *Scroller {
+func (s *Scroller) SetRowHeight(size int) *Scroller {
 	s.rowHeight = size
 	return s
 }
 
-func (s *Scroller) RowHeight() float64 {
+func (s *Scroller) RowHeight() int {
 	return s.rowHeight
 }
 
@@ -116,7 +115,7 @@ func (s *Scroller) SetDataRows(count int) *Scroller {
 	if s.rowHeight <= 0.0 {
 		panic("Bevor Scroller.SetDataRows() aufgerufen wird, muss die RowHeight gesetzt werden!")
 	}
-	s.SetDataHeight(s.rowHeight * float64(count))
+	s.SetDataHeight(s.rowHeight * int(count))
 	return s
 }
 
@@ -141,7 +140,7 @@ func (s *Scroller) VisibleRows() int {
 	return int(s.viewArea.H / s.rowHeight)
 }
 
-func (s *Scroller) RowAt(x, y float64) int {
+func (s *Scroller) RowAt(x, y int) int {
 	if s.IsRowModeEnabled() && s.viewClipArea.ContainsPosition(x, y) {
 		yOffset := y - s.viewArea.Y
 		row := s.TopRow() + int(yOffset/s.rowHeight)
@@ -174,7 +173,7 @@ func (s *Scroller) RowDrawArea(row int) geo.Area {
 	if !s.IsRowModeEnabled() {
 		return geo.ZeroArea
 	}
-	return s.viewArea.WithHeight(s.rowHeight).MoveDown(float64(s.TopRow()-row) * s.rowHeight)
+	return s.viewArea.WithHeight(s.rowHeight).MoveDown(int(s.TopRow()-row) * s.rowHeight)
 }
 
 func (s *Scroller) TotalRows() int {
@@ -217,7 +216,7 @@ func (s *Scroller) ScrollToRow(row int) *Scroller {
 		if row >= s.BottomRow() {
 			row -= (int(s.viewClipArea.H/s.rowHeight) - 1)
 		}
-		s.vScrollbar.SetOffset(float64(row) * s.rowHeight)
+		s.vScrollbar.SetOffset(int(row) * s.rowHeight)
 	}
 
 	return s
@@ -309,7 +308,7 @@ func (s *Scroller) HandleEvent(event evt.Event) {
 // Berechnen und Zeichnen
 //--------------------------------------------------------------------------------
 
-func (s *Scroller) CalculateAreas(minDataWidth, maxDataWidth float64, area geo.Area) {
+func (s *Scroller) CalculateAreas(minDataWidth, maxDataWidth int, area geo.Area) {
 	s.headerClipArea, s.viewClipArea = area.SplitTop(s.headerHeight)
 
 	s.hScrollbarVisible = false
@@ -367,27 +366,28 @@ func (s *Scroller) CalculateAreas(minDataWidth, maxDataWidth float64, area geo.A
 		// um wieviele Pixel ist die Top-Row nach oben verschoben,
 		// also nicht vollständig sichtbar?
 		topRow := s.TopRow()
-		topRowOffset := s.rowHeight * float64(topRow)
+		topRowOffset := s.rowHeight * int(topRow)
 		topRowDisplacement := s.vScrollbar.offset - topRowOffset
-		visibleRows := int(math.Ceil((s.viewClipArea.H + topRowDisplacement) / s.rowHeight))
+
+		visibleRows := (s.viewClipArea.H + topRowDisplacement) / s.rowHeight
 		visibleRows = geo.Limit(visibleRows, 0, s.TotalRows()-topRow)
 
 		// den gezeichneten Daten-Bereich bestimmen
 		s.viewArea = s.viewClipArea.
 			MoveLeft(s.hScrollbar.offset).
 			MoveUp(topRowDisplacement).
-			WithHeight(s.rowHeight * float64(visibleRows))
+			WithHeight(s.rowHeight * int(visibleRows))
 
 		if maxDataWidth > 0.0 {
 			s.viewArea.W = maxDataWidth
 		} else if minDataWidth > 0.0 {
-			s.viewArea.W = geo.Max(s.viewClipArea.W, minDataWidth)
+			s.viewArea.W = max(s.viewClipArea.W, minDataWidth)
 		}
 	} else {
 		s.viewArea = s.viewClipArea.
 			MoveLeft(s.hScrollbar.offset).
 			MoveUp(s.vScrollbar.offset).
-			WithWidth(geo.Max(minDataWidth, maxDataWidth)).
+			WithWidth(max(minDataWidth, maxDataWidth)).
 			WithHeight(s.dataHeight)
 	}
 

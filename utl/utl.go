@@ -1,18 +1,10 @@
 package utl
 
 import (
-	"cmp"
 	"fmt"
 	"iter"
 	"unicode/utf8"
 )
-
-func Max[T cmp.Ordered](a, b T) T {
-	if b > a {
-		return b
-	}
-	return a
-}
 
 func FmtOrToStr(args []any) string {
 	if len(args) == 0 {
@@ -115,36 +107,6 @@ func CompareStringsGerman(s1, s2 string) int {
 	return len(s1) - len(s2)
 }
 
-func ExpandTabs(rs []rune, tabWidth int) []rune {
-	expanded := make([]rune, 0, len(rs))
-
-	for _, r := range rs {
-		if r == '\t' {
-			spaces := tabWidth - (len(expanded) % tabWidth)
-			for spaces > 0 {
-				expanded = append(expanded, ' ')
-				spaces--
-			}
-		} else {
-			expanded = append(expanded, r)
-		}
-	}
-
-	return expanded
-}
-
-func CountColumns(rs []rune, tabWidth int) int {
-	cols := 0
-	for _, r := range rs {
-		if r == '\t' {
-			cols += (tabWidth - (cols % tabWidth))
-		} else {
-			cols++
-		}
-	}
-	return cols
-}
-
 func ReversedSeq2[S ~[]T, T any](s S) iter.Seq2[int, T] {
 	return func(yield func(int, T) bool) {
 		for i := len(s) - 1; i >= 0; i-- {
@@ -155,6 +117,3 @@ func ReversedSeq2[S ~[]T, T any](s S) iter.Seq2[int, T] {
 	}
 }
 
-func NextTabStop(col, tabWidth int) int {
-	return col + (tabWidth - (col % tabWidth))
-}

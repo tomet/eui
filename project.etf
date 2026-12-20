@@ -1,5 +1,5 @@
 mode = "go"
 run = "cd ../eui-sample && go build . && ./eui-sample"
 compile = "go build ."
-test = "go test ./keys ./utl"
+test = "go test ./keys ./utl ./geo"
 sourcefiles = "**/*.go"

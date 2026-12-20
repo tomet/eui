@@ -3,10 +3,11 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 
-	"github.com/tomet/eui/notify"
 	"github.com/tomet/eui/utl"
 )
 
@@ -28,8 +29,8 @@ func gobar(args ...any) ([]string, error) {
 				return nil, notFoundError
 			}
 		}
-		msg := "Fehler beim Ausführen von\n    gobar " + strings.Join(strs, " ") + "\n===[ Ausgabe ]===\n" + string(data)
-		notify.Warn(msg)
+		msg := "gobar " + strings.Join(strs, " ") + "\n===[ Ausgabe ]===\n" + string(data)
+		notify(msg)
 		return nil, fmt.Errorf("Fehler beim Ausführen von gobar(1): %w", err)
 	}
 
@@ -37,9 +38,28 @@ func gobar(args ...any) ([]string, error) {
 }
 
 func splitLines(data []byte) []string {
-	lines := strings.Split(string(data), "\n")
-	if len(lines) > 0 && lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
+	s := strings.Trim(string(data), "\n")
+	return strings.Split(s, "\n")
+}
+
+func notify(msg string) {
+	app, err := os.Executable()
+	if err != nil {
+		app = "tomet/eui"
+	} else {
+		app = filepath.Base(app)
 	}
-	return lines
+
+	cmd := exec.Command("notify-send", "--app-name="+app, "--urgency=critical", "Fehler beim Ausführen von gobar(1):", msg)
+	bytes, err := cmd.CombinedOutput()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			if exitErr.Exited() {
+				fmt.Fprintf(os.Stderr, "%s: notify-send: %s\n", app, string(bytes))
+				return
+			}
+		}
+		fmt.Fprintf(os.Stderr, "%s: Fehler beim Ausführen von notify-send: %s\n", app, err)
+	}
 }

@@ -2,9 +2,6 @@ package ui
 
 import (
 	"strconv"
-	"strings"
-
-	"github.com/tomet/eui/notify"
 )
 
 // Liefert die absoluten Bildschirmkoordinaten des Mauscursors.
@@ -17,7 +14,6 @@ func AbsoluteCursorPosition() (x, y int) {
 	}
 
 	if len(lines) != 2 {
-		notify.Warn("'gobar cursor get x,y --values' lieferte eine ungültige Ausgabe: %s", strings.Join(lines, "\n"))
 		return 0, 0
 	}
 
@@ -37,7 +33,6 @@ func ScreenSize() (w, h int) {
 	}
 
 	if len(lines) != 2 {
-		notify.Warn("'gobar screen get w,h --values' lieferte eine ungültige Ausgabe: %s", strings.Join(lines, "\n"))
 		return 2560, 1440
 	}
 

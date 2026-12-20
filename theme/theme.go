@@ -47,37 +47,41 @@ var (
 	//--------------------------------------------------------------------------------
 	//
 	// Die Höhe von Zeilen, Buttons, Labels, ...
-	RowHeight float64 = 32.0
+	RowHeight = 32
 
 	// Breite von Text- und Text/Icon-Buttons.
 	// Reine Icon-Buttons haben eine Breite von [RowHeight]
-	ButtonWidth float64 = 140.0
+	ButtonWidth = 140
 
 	// Der Radius der Ecken von Buttons.
-	CornerRadius = 5.0
+	CornerRadius = 5
 
 	// Die Höhe unde Breite eines Icons, z.B. in einem Button.
-	IconSize = 24.0
+	IconSize = 24
 
 	// Die Breite einer vertikalen Scrollbar bzw. die Höhe einer horizontalen
 	// Scrollbar
-	ScrollbarWidth = 18.0
+	ScrollbarWidth = 18
+
+	// Die Mindest-Größe des Scrollbar-Handles. Das ist die Breite bei
+	// horizontalen Scrollbars bzw. die Höhe bei vertikalen Scrollbars.
+	ScrollbarHandleMinSize = 10
 
 	// Die Größe des Pfeils (Dreiecks) bei Sortier-Tabellen-Columnen.
-	ArrowSize = 12.0
+	ArrowSize = 12
 
 	//--------------------------------------------------------------------------------
 	// Abstände
 	//--------------------------------------------------------------------------------
 	//
 	// Default-Abstand (Bar.Spacing)
-	Space = 8.0
+	Space = 8
 
 	// Kleiner Abstand (innerhalb von [ui.Edit]).
-	SmallSpace = 5.0
+	SmallSpace = 5
 
 	// Großer Abstand (Padding oder zwischen Button-Gruppen)
-	BigSpace = 20.0
+	BigSpace = 20
 
 	//--------------------------------------------------------------------------------
 	// Padding
@@ -102,11 +106,58 @@ var (
 	//--------------------------------------------------------------------------------
 	//
 	// Der Standard-Font (proportional) mit einer Größe von 14 Pixel.
-	Font = fnt.DejaVuSans.OfSize(13.0)
+	Font = fnt.DejaVuSans.GetFont(16)
 
 	// Kleinere Schriftart für Tooltips, Table-Header, Edit-Hints, ...
-	SmallFont = Font.WithSize(12.0)
+	SmallFont = Font.Family().GetFont(15)
 
 	// Der Standard Mono-Space-Font.
-	MonoFont = fnt.DejaVuSansMono.OfSize(Font.Size())
+	MonoFont = fnt.DejaVuSansMono.GetFont(Font.PtSize())
+
+	//--------------------------------------------------------------------------------
+	// Buttons
+	//--------------------------------------------------------------------------------
+	//
+	Button_Background_Color = SecondaryBlue
+	Button_Text_Color       = White
+
+	PrimaryButton_Background_Color = PrimaryBlue
+
+	Button_KnobFrame_Color = DarkGray
+
+	Button_CheckedKnob_Color   = Green
+	Button_UncheckedKnob_Color = Gray
+
+	Button_Knob_Inset    = 3
+	Button_Knob_Diameter = IconSize - (2 * Button_Knob_Inset)
+
+	CheckButton_KnobFrame_Diameter = IconSize - 2
+
+	RadioButton_KnobFrame_Width  = IconSize + geo.RoundedHalf(IconSize)
+	RadioButton_KnobFrame_Height = IconSize
+
+	//--------------------------------------------------------------------------------
+	// ToolTips
+	//--------------------------------------------------------------------------------
+	//
+	Tip_Background_Color = DarkGray
+	Tip_Text_Color       = White
+	Tip_Font             = SmallFont
+
+	Tip_Padding = SmallPadding
+
+	Tip_Shortcut_Font             = Tip_Font
+	Tip_Shortcut_Background_Color = SecondaryBlue
+	Tip_Shortcut_CornerRadius     = CornerRadius
+	Tip_Shortcut_Text_Color       = White
+	Tip_Shortcut_Padding          = geo.Sides{Top: 2, Bottom: 2, Left: 3, Right: 3}
+
+	//--------------------------------------------------------------------------------
+	// ImageView
+	//--------------------------------------------------------------------------------
+	//
+	ImageView_Background_Color = DarkGray
+	ImageView_Border_Color     = SecondaryBlue
+	ImageView_Borders          = geo.SidesAll(2)
+	ImageView_Align            = geo.Center
 )

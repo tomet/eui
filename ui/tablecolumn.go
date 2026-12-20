@@ -10,8 +10,8 @@ import (
 // Definiert eine Spalte innerhalb einer [Table].
 type TableColumn[T comparable] struct {
 	title   string
-	w       float64
-	minW    float64
+	w       int
+	minW    int
 	align   geo.Align
 	padding geo.Sides
 
@@ -47,7 +47,7 @@ func (tc *TableColumn[T]) SetTitle(title string) *TableColumn[T] {
 // Setzt die Breite oder die Gewichtung der Spalte.
 //
 // Default ist ein Wert von -1.0.
-func (tc *TableColumn[T]) SetWidth(widthOrWeight float64) *TableColumn[T] {
+func (tc *TableColumn[T]) SetWidth(widthOrWeight int) *TableColumn[T] {
 	tc.w = widthOrWeight
 	return tc
 }
@@ -56,7 +56,7 @@ func (tc *TableColumn[T]) SetWidth(widthOrWeight float64) *TableColumn[T] {
 // einer Zahl kleiner 0, aufgerufen), bestimmt dieser Wert, wie schmal die Spalte werden darf.
 //
 // Dadurch wird auch bestimmt, ab wann eine horizontale Scrollbar eingeblendet wird.
-func (tc *TableColumn[T]) SetMinWidth(minWidth float64) *TableColumn[T] {
+func (tc *TableColumn[T]) SetMinWidth(minWidth int) *TableColumn[T] {
 	tc.minW = minWidth
 	return tc
 }
@@ -212,12 +212,14 @@ func (tc *TableColumn[T]) drawDataCell(entry T, matchRanges quickmatch.Ranges, c
 func (tc *TableColumn[T]) drawHeaderCell(c *Canvas, a geo.Area, sorted bool) {
 	tc.headerArea = a
 
+	// print("drawHeaderCell\n")
+
 	var (
 		arrowArea geo.Area
-		arrowPath *Path
+		// arrowPath *Path
 	)
 
-	linePath := NewPath(a.X, a.BottomY()-2).RelLineTo(a.W, 0)
+	// linePath := NewPath(a.X, a.BottomY()-2).RelLineTo(a.W, 0)
 	paddedArea := a.Shrink(tc.padding)
 	textArea := paddedArea
 
@@ -235,16 +237,16 @@ func (tc *TableColumn[T]) drawHeaderCell(c *Canvas, a geo.Area, sorted bool) {
 		arrowArea = geo.SquareOfSize(arrowSize).CenterInsideOf(arrowArea).MoveUp(1.0)
 
 		if tc.sortDirection == SmallestFirst {
-			arrowPath = NewPath(arrowArea.XY()).
-				RelLineTo(arrowSize, 0).
-				RelLineTo(-(arrowSize / 2.0), arrowSize).
-				Close()
+			// arrowPath = NewPath(arrowArea.XY()).
+			// RelLineTo(arrowSize, 0).
+			// RelLineTo(-(arrowSize / 2.0), arrowSize).
+			// Close()
 
 		} else {
-			arrowPath = NewPath(arrowArea.X, arrowArea.BottomY()).
-				RelLineTo(arrowSize, 0).
-				RelLineTo(-(arrowSize / 2.0), -arrowSize).
-				Close()
+			// arrowPath = NewPath(arrowArea.X, arrowArea.BottomY()).
+			// RelLineTo(arrowSize, 0).
+			// RelLineTo(-(arrowSize / 2.0), -arrowSize).
+			// Close()
 		}
 	}
 
@@ -262,19 +264,27 @@ func (tc *TableColumn[T]) drawHeaderCell(c *Canvas, a geo.Area, sorted bool) {
 			FillArea(a)
 	}
 
-	c.SetStrokeWidth(1.0).
-		SetStrokeColor(theme.DarkWhite).
-		StrokePath(linePath)
+	// c.SetStrokeWidth(1.0).
+	// SetStrokeColor(theme.DarkWhite).
+	// StrokePath(linePath)
 
 	c.SetFont(theme.SmallFont).
 		SetPrintColor(theme.DarkWhite).
 		SetAlign(tc.align).
 		PrintInsideOf(textArea, tc.title)
 
-	if arrowPath != nil {
-		c.FillArea(arrowArea.GrowLeft(theme.SmallSpace).GrowRight(theme.SmallSpace))
-
-		c.SetFillColor(theme.DarkWhite).
-			FillPath(arrowPath)
+	if sorted {
+		c.SetFillColor(theme.DarkWhite)
+		if tc.sortDirection == SmallestFirst {
+			c.FillTriangle(arrowArea.CenterX(), arrowArea.Y, arrowArea.X2(), arrowArea.Y2(), arrowArea.X, arrowArea.Y2())
+		} else {
+			c.FillTriangle(arrowArea.X, arrowArea.Y, arrowArea.X2(), arrowArea.Y, arrowArea.CenterX(), arrowArea.Y2())
+		}
 	}
+	// if arrowPath != nil {
+	// c.FillArea(arrowArea.GrowLeft(theme.SmallSpace).GrowRight(theme.SmallSpace))
+
+	// c.SetFillColor(theme.DarkWhite).
+	// FillPath(arrowPath)
+	// }
 }

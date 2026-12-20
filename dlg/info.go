@@ -10,9 +10,8 @@ func Info(fmtOrArg ...any) {
 	msg := utl.FmtOrToStr(fmtOrArg)
 	dlg := NewDialog()
 
-	msgLbl := ui.NewLabel(msg).SetHeight(ui.Fit).SetWidth(ui.Fit)
+	dlg.Content().Add(ui.NewLabel(msg).SetHeight(ui.Fit).SetWidth(ui.Fit))
 
-	dlg.Content().Add(msgLbl)
 	dlg.SetActions(Close)
 
 	dlg.Run()

@@ -2,33 +2,24 @@ package ui
 
 import (
 	"math"
-	"sync"
-	"time"
 
 	"github.com/tomet/eui/evt"
 	"github.com/tomet/eui/geo"
 	"github.com/tomet/eui/keys"
 	"github.com/tomet/eui/theme"
 	"github.com/tomet/eui/utl"
+	"github.com/tomet/inline"
 	"github.com/tomet/tabstops"
 
 	"github.com/tomet/runes"
 )
 
 const (
-	maxUndoSteps = 10
-)
-
-var (
-	cursorOn          bool
-	cursorToggleTime  time.Time
-	cursorOnDuration  = time.Millisecond * 250
-	cursorOffDuration = time.Millisecond * 150
-	cursorMutex       sync.Mutex
+	maxUndoSteps = 50
 )
 
 type Edit struct {
-	w, h    float64
+	w, h    int
 	padding geo.Sides
 	area    geo.Area
 
@@ -48,51 +39,13 @@ type Edit struct {
 
 	scroller *Scroller
 
-	charWidth   float64
+	charWidth   int
 	tabWidth    int
 	tabsEnabled bool
 	focused     bool
+	readonly    bool
 
 	onChanged func()
-}
-
-// Sorgt dafür, daß der Edit-Cursor blinkt.
-// func init() {
-// go func() {
-// cursorOn = true
-// cursorToggleTime = time.Now().Add(cursorOnDuration)
-// for {
-// now := time.Now()
-// cursorMutex.Lock()
-// oldCursorOn := cursorOn
-// if now.After(cursorToggleTime) {
-// if !App().IsActive() {
-// cursorOn = true
-// cursorToggleTime = now.Add(cursorOffDuration)
-// } else if cursorOn {
-// cursorOn = false
-// cursorToggleTime = now.Add(cursorOffDuration)
-// } else {
-// cursorOn = true
-// cursorToggleTime = now.Add(cursorOnDuration)
-// }
-// }
-// cursorMutex.Unlock()
-// if oldCursorOn != cursorOn {
-// App().RequestRedraw()
-// }
-// time.Sleep(time.Millisecond * 10)
-// }
-// }()
-// }
-// 
-// // blendet den Cursor ein und setzt cursorToggleTime auf einen
-// Zeitpunkt in cursorOnDuration Millisekunden.
-func resetCursorOnTimer() {
-	cursorMutex.Lock()
-	cursorToggleTime = time.Now().Add(cursorOnDuration)
-	cursorOn = true
-	cursorMutex.Unlock()
 }
 
 // Liefert eine neues [Edit] für eine einzelne Zeile.
@@ -161,8 +114,11 @@ func newEdit() *Edit {
 		keys.J.WithCtrl():             cmds.InsertLineBelow,
 		keys.O.WithCtrl():             cmds.InsertLineAbove,
 		keys.K.WithCtrl():             cmds.CutToEOL,
-		keys.B.WithCtrl():             cmds.CutToBOL,
-		keys.D.WithAlt():              cmds.Cut,
+		keys.L.WithCtrl():             cmds.CutToBOL,
+		keys.D.WithAlt():              cmds.CutOrDeleteLine,
+		keys.C.WithCtrl():             cmds.Copy,
+		keys.V.WithCtrl():             cmds.Paste,
+		keys.X.WithCtrl():             cmds.Cut,
 		keys.Z.WithCtrl():             cmds.Undo,
 		keys.Z.WithCtrl().WithShift(): cmds.Redo,
 		keys.Z.WithCtrl().WithAlt():   cmds.Redo,
@@ -174,7 +130,7 @@ func newEdit() *Edit {
 		keys.A.WithCtrl():             cmds.MarkAll,
 	}
 
-	e.scroller = RowScroller(theme.MonoFont.Ascent() + theme.MonoFont.Descent() + theme.MonoFont.LineGap())
+	e.scroller = RowScroller(theme.MonoFont.LineSkip())
 
 	e.updateLines()
 
@@ -185,13 +141,22 @@ func newEdit() *Edit {
 // Size
 //--------------------------------------------------------------------------------
 
-func (e *Edit) SetWidth(sizeOrWeight float64) *Edit {
+func (e *Edit) SetWidth(sizeOrWeight int) *Edit {
 	e.w = sizeOrWeight
 	return e
 }
 
-func (e *Edit) SetHeight(sizeOrWeight float64) *Edit {
+func (e *Edit) SetHeight(sizeOrWeight int) *Edit {
 	e.h = sizeOrWeight
+	return e
+}
+
+//--------------------------------------------------------------------------------
+// ReadOnly
+//--------------------------------------------------------------------------------
+
+func (e *Edit) SetReadOnly(readOnly bool) *Edit {
+	e.readonly = readOnly
 	return e
 }
 
@@ -230,7 +195,6 @@ func (e *Edit) EOB() int {
 func (e *Edit) SetCursor(cursor int) *Edit {
 	e.cursor = e.LimitPosition(cursor)
 	e.updateTargetCol()
-	App().RequestRedraw()
 	return e
 }
 
@@ -246,7 +210,7 @@ func (e *Edit) PointToPosition(point geo.Point) int {
 		col := int(xOffset / e.charWidth)
 		cursor := e.ColumnToPosition(line, col)
 		// falls der Punkt hinter EOL liegt, einfach EOL liefern
-		return geo.Min(cursor, e.EOL(line))
+		return min(cursor, e.EOL(line))
 	}
 
 	// falls der Punkt innerhalb des Edit-Bereichs ist, jedoch
@@ -317,6 +281,13 @@ func (e *Edit) MarkedRange() (from, exclTo int) {
 	return min, max
 }
 
+func (e *Edit) MarkedText() string {
+	if !e.HasMark() {
+		return ""
+	}
+	return e.TextRange(e.MarkedRange())
+}
+
 func (e *Edit) HasMark() bool {
 	return e.mark >= 0
 }
@@ -327,13 +298,11 @@ func (e *Edit) Mark() int {
 
 func (e *Edit) SetMark(mark int) *Edit {
 	e.mark = e.LimitPosition(mark)
-	App().RequestRedraw()
 	return e
 }
 
 func (e *Edit) ClearMark() *Edit {
 	e.mark = -1
-	App().RequestRedraw()
 	return e
 }
 
@@ -341,7 +310,6 @@ func (e *Edit) MarkAll() *Edit {
 	e.mark = 0
 	e.cursor = e.EOB()
 	e.ScrollToCursor()
-	App().RequestRedraw()
 	return e
 }
 
@@ -356,12 +324,30 @@ func (e *Edit) SetText(text string) *Edit {
 	e.cursor = 0
 	e.mark = -1
 	e.updateLines()
-	App().RequestRedraw()
 	return e
 }
 
 func (e *Edit) Text() string {
 	return string(e.buf)
+}
+
+// Liefert den Text im angegebenen Bereich als String.
+//
+// `from` und `exclTo` werden mittels [Edit.LimitPosition] auf gültige
+// Werte getrimmt.
+func (e *Edit) TextRange(from, exclTo int) string {
+	from = e.LimitPosition(from)
+	exclTo = e.LimitPosition(exclTo)
+
+	if from == exclTo {
+		return ""
+	}
+
+	if from > exclTo {
+		exclTo, from = from, exclTo
+	}
+
+	return string(e.buf[from:exclTo])
 }
 
 //--------------------------------------------------------------------------------
@@ -375,12 +361,9 @@ func (e *Edit) drawRow(row int, c *Canvas, a geo.Area) {
 		e.drawMark(line, c, a)
 	}
 
-	e.drawRunes(utl.ExpandTabs(e.LineRunes(line), e.tabWidth), c, a)
+	e.drawRunes(tabstops.ExpandTabs(e.LineRunes(line), e.tabWidth), c, a)
 
-	cursorMutex.Lock()
-	on := cursorOn
-	cursorMutex.Unlock()
-	if on && e.focused {
+	if e.focused {
 		e.drawCursor(line, c, a)
 	}
 }
@@ -408,14 +391,14 @@ func (e *Edit) drawMark(line int, c *Canvas, a geo.Area) {
 	fromCol := e.PositionToColumn(from)
 	toCol := e.PositionToColumn(to)
 
-	a.X += float64(fromCol) * e.charWidth
-	a.W = float64(toCol-fromCol) * e.charWidth
+	a.X += int(fromCol) * e.charWidth
+	a.W = int(toCol-fromCol) * e.charWidth
 
 	if markEOL {
 		a.W += e.charWidth
 	}
 
-	if App().IsActive() && e.focused {
+	if App.IsActive() && e.focused {
 		c.SetFillColor(theme.PrimaryBlue)
 	} else {
 		c.SetFillColor(theme.SecondaryBlue)
@@ -427,11 +410,11 @@ func (e *Edit) drawMark(line int, c *Canvas, a geo.Area) {
 func (e *Edit) drawCursor(line int, c *Canvas, a geo.Area) {
 	if e.LineContainsPosition(line, e.cursor) {
 		col := e.PositionToColumn(e.cursor)
-		x := float64(col) * e.charWidth
+		x := int(col) * e.charWidth
 
-		cursorArea := a.LeftInsideBar(3.0).MoveRight(x)
+		cursorArea := a.LeftInsideBar(2.0).MoveRight(x)
 
-		if App().IsActive() {
+		if App.IsActive() {
 			c.SetFillColor(theme.CursorColor)
 		} else {
 			c.SetFillColor(theme.SecondaryBlue)
@@ -479,18 +462,13 @@ func (e *Edit) updateLines() {
 
 	maxColumns := 0
 	for line := 1; line <= e.LinesCount(); line++ {
-		columns := utl.CountColumns(e.LineRunes(line), e.tabWidth)
-		maxColumns = geo.Max(maxColumns, columns)
+		columns := tabstops.CountColumns(e.LineRunes(line), e.tabWidth)
+		maxColumns = max(maxColumns, columns)
 	}
 
-	if e.LinesCount() == 1 {
-		// falls zur eine Zeile vorhanden ist, zur
-		// Breite in Zeichen hinzuzählen, damit der Cursor am
-		// Zeilenende sichtbar ist!
-		maxColumns++
-	}
-
-	e.scroller.SetDataWidth(float64(maxColumns) * e.charWidth)
+	// 1 Zeichen am Zeilenende addieren um den Cursor und Markierungen über
+	// die das Zeilenende hinaus zu ermöglichen
+	e.scroller.SetDataWidth((int(maxColumns) + 1) * e.charWidth)
 	e.scroller.SetDataRows(e.LinesCount())
 }
 
@@ -507,7 +485,7 @@ func (e *Edit) updateLines() {
 func (e *Edit) JumpToLine(line int) *Edit {
 	line = e.LimitLine(line)
 	bol, eol := e.LineRange(line)
-	e.cursor = geo.Min(bol+e.targetCol, eol)
+	e.cursor = min(bol+e.targetCol, eol)
 	e.ScrollToCursor()
 	return e
 }
@@ -676,6 +654,10 @@ func (e *Edit) changed() {
 // durchgeführt werden. Diese Funktion hält e.bols syncron und
 // ruft ggf. OnChanged auf!
 func (e *Edit) replaceRange(from, exclTo int, runes []rune) {
+	if e.readonly {
+		return
+	}
+
 	from = e.LimitPosition(from)
 	if exclTo < from {
 		exclTo = from
@@ -687,8 +669,6 @@ func (e *Edit) replaceRange(from, exclTo int, runes []rune) {
 	if exclTo <= from && len(runes) == 0 {
 		return
 	}
-
-	App().RequestRedraw()
 
 	e.undoBufs = e.pushStep(e.undoBufs)
 	e.redoBufs = e.redoBufs[:0]
@@ -813,8 +793,8 @@ func (e *Edit) RelativeAreaOfPosition(pos int) geo.Area {
 	col := e.PositionToColumn(pos)
 
 	a := geo.Area{
-		X: float64(col) * e.charWidth,
-		Y: float64(line-1) * rowH,
+		X: int(col) * e.charWidth,
+		Y: int(line-1) * rowH,
 		W: e.charWidth,
 		H: rowH,
 	}
@@ -823,10 +803,8 @@ func (e *Edit) RelativeAreaOfPosition(pos int) geo.Area {
 }
 
 func (e *Edit) ScrollToCursor() *Edit {
-	resetCursorOnTimer()
 	relArea := e.RelativeAreaOfPosition(e.cursor)
 	e.scroller.ScrollToRelativeArea(relArea)
-	App().RequestRedraw()
 	return e
 }
 
@@ -914,8 +892,6 @@ func (e *Edit) popStep(steps [][]rune) [][]rune {
 	e.ScrollToCursor()
 	e.changed()
 
-	App().RequestRedraw()
-
 	return steps
 }
 
@@ -939,7 +915,7 @@ func (e *Edit) Redo() *Edit {
 // Widget-Interface
 //--------------------------------------------------------------------------------
 
-func (e *Edit) PreferredSize() (w, h float64) {
+func (e *Edit) PreferredSize() (w, h int) {
 	return e.w, e.h
 }
 
@@ -950,7 +926,7 @@ func (e *Edit) Draw(c *Canvas, a geo.Area) {
 		FillRoundArea(a, theme.CornerRadius)
 
 	if e.focused {
-		if App().IsActive() {
+		if App.IsActive() {
 			c.SetStrokeColor(theme.PrimaryBlue)
 		} else {
 			c.SetStrokeColor(theme.SecondaryBlue)
@@ -958,15 +934,16 @@ func (e *Edit) Draw(c *Canvas, a geo.Area) {
 	} else {
 		c.SetStrokeColor(theme.Gray)
 	}
-	c.SetStrokeWidth(2.0).
-		StrokeRoundArea(a, theme.CornerRadius)
+	c.SetStrokeColor(inline.If(e.focused, theme.PrimaryBlue, theme.SecondaryBlue)).
+		StrokeArea(a)
 
-	a = a.Shrink(theme.SmallPadding)
+	// mit 1px nach unten geschoben sehen die Zeilen besser zentriert aus
+	a = a.Shrink(theme.SmallPadding).MoveDown(1)
 
 	e.scroller.CalculateAreas(e.scroller.DataWidth(), e.scroller.DataWidth(), a)
 
 	e.scroller.Draw(c, a)
-	
+
 	c.Clipped(e.scroller.ViewClipArea(), func() {
 		for row, rowArea := range e.scroller.RowsAndAreasSeq() {
 			e.drawRow(row, c, rowArea)
@@ -980,7 +957,7 @@ func (e *Edit) HandleEvent(event evt.Event) {
 		e.focused = ev.Focused
 		return
 	case *evt.ShortcutEvent:
-		if e.keyMap.Contains(ev.Key) {
+		if e.focused && e.keyMap.Contains(ev.Key) {
 			e.keyMap.Invoke(ev.Key)
 			ev.Consume()
 			return
@@ -990,16 +967,15 @@ func (e *Edit) HandleEvent(event evt.Event) {
 		ev.Consume()
 		return
 	case *evt.ButtonEvent:
-		if ev.IsLeftSingleClickedOn(e.area) {
-			App().CurrentPage().FocusWidget(e)
+		if ev.IsLeftClickedOn(e.area) {
+			App.CurrentPage().FocusWidget(e)
 			if pos := e.PointToPosition(ev.Point); pos >= 0 {
 				e.ClearMark()
 				e.JumpTo(pos)
-				print("Start dragging: ", pos, "\n")
 				ev.StartDragging(e)
 				ev.Consume()
 			}
-		} else if ev.IsLeftDoubleClickedWithin(e.area) {
+		} else if ev.IsLeftDoubleClickedOn(e.area) {
 			if pos := e.PointToPosition(ev.Point); pos >= 0 {
 				if from, to := e.WordRangeAt(pos); from >= 0 {
 					e.SetMark(from)
@@ -1007,7 +983,7 @@ func (e *Edit) HandleEvent(event evt.Event) {
 					ev.Consume()
 				}
 			}
-		} else if ev.IsLeftTrippleClickedWithin(e.area) {
+		} else if ev.IsLeftTrippleClickedOn(e.area) {
 			if pos := e.PointToPosition(ev.Point); pos >= 0 {
 				line := e.PositionToLine(pos)
 				e.SetMark(e.BOL(line))
@@ -1016,17 +992,14 @@ func (e *Edit) HandleEvent(event evt.Event) {
 			}
 		}
 	case *evt.MouseMovedEvent:
-		if ev.IsDraggingSource(e) {
-			print("Dragging ", ev.Point.String(), " ", ev.DragStart.String(), "\n")
-			if startPos := e.PointToPosition(ev.DragStart); startPos >= 0 {
+		if ev.Dragging.IsSource(e) {
+			if startPos := e.PointToPosition(ev.Dragging.Start()); startPos >= 0 {
 				if pos := e.PointToPosition(ev.Point); pos >= 0 {
-					print(" Mark from ", startPos, " to ", pos, "\n")
 					if startPos != pos {
 						if !e.HasMark() {
 							e.SetMark(startPos)
 						}
 						e.JumpTo(pos)
-						App().RequestRedraw()
 						ev.Consume()
 					}
 				}

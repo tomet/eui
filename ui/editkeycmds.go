@@ -54,6 +54,9 @@ func (e *EditKeyCmds) JumpToPrevWord() {
 }
 
 func (e *EditKeyCmds) DeleteToNextWord() {
+	if e.edit.readonly {
+		return
+	}
 	cursor := e.edit.Cursor()
 	if pos := e.edit.NextWordPosition(cursor); pos >= 0 {
 		e.edit.DeleteRange(cursor, pos)
@@ -62,6 +65,9 @@ func (e *EditKeyCmds) DeleteToNextWord() {
 }
 
 func (e *EditKeyCmds) DeleteToPrevWord() {
+	if e.edit.readonly {
+		return
+	}
 	cursor := e.edit.Cursor()
 	if pos := e.edit.PrevWordPosition(cursor); pos >= 0 {
 		e.edit.DeleteRange(pos, cursor)
@@ -99,6 +105,9 @@ func (e *EditKeyCmds) MarkWord() {
 }
 
 func (e *EditKeyCmds) Backspace() {
+	if e.edit.readonly {
+		return
+	}
 	if e.edit.HasMark() {
 		e.edit.DeleteRange(e.edit.MarkedRange())
 		e.edit.ClearMark()
@@ -109,6 +118,9 @@ func (e *EditKeyCmds) Backspace() {
 }
 
 func (e *EditKeyCmds) Delete() {
+	if e.edit.readonly {
+		return
+	}
 	if e.edit.HasMark() {
 		e.edit.DeleteRange(e.edit.MarkedRange())
 		e.edit.ClearMark()
@@ -119,6 +131,9 @@ func (e *EditKeyCmds) Delete() {
 }
 
 func (e *EditKeyCmds) InsertLineBelow() {
+	if e.edit.readonly {
+		return
+	}
 	if !e.edit.MaxLinesReached() {
 		eol := e.edit.EOL(e.edit.CurrentLine())
 		e.edit.InsertAt(eol+1, "\n")
@@ -127,6 +142,9 @@ func (e *EditKeyCmds) InsertLineBelow() {
 }
 
 func (e *EditKeyCmds) InsertLineAbove() {
+	if e.edit.readonly {
+		return
+	}
 	if !e.edit.MaxLinesReached() {
 		bol := e.edit.BOL(e.edit.CurrentLine())
 		e.edit.InsertAt(bol, "\n")
@@ -135,12 +153,18 @@ func (e *EditKeyCmds) InsertLineAbove() {
 }
 
 func (e *EditKeyCmds) InsertNewLine() {
+	if e.edit.readonly {
+		return
+	}
 	if !e.edit.MaxLinesReached() {
 		e.edit.Input("\n")
 	}
 }
 
 func (e *EditKeyCmds) CutToEOL() {
+	if e.edit.readonly {
+		return
+	}
 	line := e.edit.CurrentLine()
 	eol := e.edit.EOL(line)
 	cursor := e.edit.Cursor()
@@ -154,6 +178,9 @@ func (e *EditKeyCmds) CutToEOL() {
 }
 
 func (e *EditKeyCmds) CutToBOL() {
+	if e.edit.readonly {
+		return
+	}
 	line := e.edit.CurrentLine()
 	bol := e.edit.BOL(line)
 	cursor := e.edit.Cursor()
@@ -165,13 +192,48 @@ func (e *EditKeyCmds) CutToBOL() {
 	e.edit.ScrollToCursor()
 }
 
-func (e *EditKeyCmds) Cut() {
+func (e *EditKeyCmds) Copy() {
 	if e.edit.HasMark() {
+		SetClipboardText(e.edit.MarkedText())
+		e.edit.ClearMark()
+		e.edit.ScrollToCursor()
+	}
+}
+
+func (e *EditKeyCmds) Paste() {
+	if e.edit.readonly {
+		return
+	}
+	if text := GetClipboardText(); text != "" {
+		e.edit.Input(text)
+	}
+}
+
+func (e *EditKeyCmds) Cut() {
+	if e.edit.readonly {
+		return
+	}
+	if e.edit.HasMark() {
+		SetClipboardText(e.edit.MarkedText())
+		e.edit.DeleteRange(e.edit.MarkedRange())
+		e.edit.ClearMark()
+	}
+	e.edit.ScrollToCursor()
+}
+
+func (e *EditKeyCmds) CutOrDeleteLine() {
+	if e.edit.readonly {
+		return
+	}
+	if e.edit.HasMark() {
+		SetClipboardText(e.edit.MarkedText())
 		e.edit.DeleteRange(e.edit.MarkedRange())
 		e.edit.ClearMark()
 	} else {
 		line := e.edit.CurrentLine()
-		e.edit.DeleteRange(e.edit.LineRange(line))
+		bol, eol := e.edit.LineRange(line)
+		SetClipboardText(e.edit.TextRange(bol, eol))
+		e.edit.DeleteRange(bol, eol)
 	}
 	e.edit.ScrollToCursor()
 }
@@ -180,7 +242,7 @@ func (e *EditKeyCmds) IndentOrFocusNext() {
 	if e.edit.TabsEnabled() {
 		e.Indent()
 	} else {
-		App().CurrentPage().FocusNext()
+		App.CurrentPage().FocusNext()
 	}
 }
 
@@ -188,11 +250,14 @@ func (e *EditKeyCmds) UnIndentOrFocusPrev() {
 	if e.edit.TabsEnabled() {
 		e.UnIndent()
 	} else {
-		App().CurrentPage().FocusPrev()
+		App.CurrentPage().FocusPrev()
 	}
 }
 
 func (e *EditKeyCmds) Indent() {
+	if e.edit.readonly {
+		return
+	}
 	cursor := e.edit.Cursor()
 	iol := e.edit.IOL(e.edit.CurrentLine())
 	e.edit.InsertAt(iol, "\t")
@@ -204,6 +269,9 @@ func (e *EditKeyCmds) Indent() {
 }
 
 func (e *EditKeyCmds) UnIndent() {
+	if e.edit.readonly {
+		return
+	}
 	line := e.edit.CurrentLine()
 	bol := e.edit.BOL(line)
 	iol := e.edit.IOL(line)

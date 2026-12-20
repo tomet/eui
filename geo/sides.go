@@ -1,15 +1,15 @@
 package geo
 
 var (
-	ZeroSides = Sides{0.0, 0.0, 0.0, 0.0}
+	ZeroSides = Sides{}
 )
 
 // Ein [Sides] kann z.B. die Borders eines Rahmens, Margins oder Padding speichern.
 type Sides struct {
-	Top, Right, Bottom, Left float64
+	Top, Right, Bottom, Left int
 }
 
-func SidesAll(size float64) Sides {
+func SidesAll(size int) Sides {
 	return Sides{
 		Top:    size,
 		Right:  size,
@@ -18,73 +18,73 @@ func SidesAll(size float64) Sides {
 	}
 }
 
-func SidesTopBottom(size float64) Sides {
+func SidesTopBottom(size int) Sides {
 	return Sides{
 		Top:    size,
 		Bottom: size,
 	}
 }
 
-func SidesLeftRight(size float64) Sides {
+func SidesLeftRight(size int) Sides {
 	return Sides{
 		Left:  size,
 		Right: size,
 	}
 }
 
-func SidesLeft(size float64) Sides {
+func SidesLeft(size int) Sides {
 	return Sides{Left: size}
 }
 
-func SidesRight(size float64) Sides {
+func SidesRight(size int) Sides {
 	return Sides{Right: size}
 }
 
-func SidesBottom(size float64) Sides {
+func SidesBottom(size int) Sides {
 	return Sides{Bottom: size}
 }
 
-func SidesTop(size float64) Sides {
+func SidesTop(size int) Sides {
 	return Sides{Top: size}
 }
 
-func (s Sides) WithLeft(left float64) Sides {
+func (s Sides) WithLeft(left int) Sides {
 	s.Left = left
 	return s
 }
 
-func (s Sides) WithRight(right float64) Sides {
+func (s Sides) WithRight(right int) Sides {
 	s.Right = right
 	return s
 }
 
-func (s Sides) WithTop(top float64) Sides {
+func (s Sides) WithTop(top int) Sides {
 	s.Top = top
 	return s
 }
 
-func (s Sides) WithBottom(bottom float64) Sides {
+func (s Sides) WithBottom(bottom int) Sides {
 	s.Bottom = bottom
 	return s
 }
 
-func (s Sides) WithLeftRight(size float64) Sides {
+func (s Sides) WithLeftRight(size int) Sides {
 	s.Left = size
 	s.Right = size
 	return s
 }
 
-func (s Sides) WithTopBottom(size float64) Sides {
+func (s Sides) WithTopBottom(size int) Sides {
 	s.Top = size
 	s.Bottom = size
 	return s
 }
 
-func (s Sides) VSize() float64 {
+func (s Sides) VSize() int {
 	return s.Top + s.Bottom
 }
 
-func (s Sides) HSize() float64 {
+func (s Sides) HSize() int {
 	return s.Left + s.Right
 }
 

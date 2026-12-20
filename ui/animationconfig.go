@@ -50,7 +50,7 @@ func (ac *AnimationConfig) SetReverse(reverse bool) *AnimationConfig {
 // Callback-Funktion, welche aufgerufen werden soll, sobald die [Animation] fertig
 // ist ([Animation.IsDone] liefert `true`).
 //
-// Der Callback wird mittels [App().AddCallback] und [App().RequestUpdate] in App-Thread ausgeführt.
+// Der Callback wird mittels [App.AddCallback] und [App.RequestUpdate] in App-Thread ausgeführt.
 func (ac *AnimationConfig) OnDone(cb func()) *AnimationConfig {
 	ac.onDone = cb
 	return ac
@@ -73,31 +73,10 @@ func (ac *AnimationConfig) SetEased(eased bool) *AnimationConfig {
 // Über das zurückgebene [Animation]-Objekt kann dann der Fortschritt ([Animation.Progress])
 // der Animation abgefragt werden.
 func (ac *AnimationConfig) Start() *Animation {
-	var checkTimer func()
-
 	anim := &Animation{
 		startTime: time.Now(),
 		config:    *ac,
 	}
-
-	stopTime := anim.startTime.Add(ac.duration)
-
-	checkTimer = func() {
-		if time.Now().Before(stopTime) {
-			App().AddCallback(checkTimer).
-				RequestUpdate().
-				RequestRedraw()
-		} else {
-			anim.done.Store(true)
-			if anim.config.onDone != nil {
-				App().AddCallback(anim.config.onDone).
-					RequestUpdate()
-			}
-			App().RequestRedraw()
-		}
-	}
-
-	checkTimer()
-
+	App.startAnimation(anim)
 	return anim
 }

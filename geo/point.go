@@ -7,21 +7,21 @@ import (
 
 var (
 	// Für None-Rückgabewerte. Achtung: Ist NICHT Point{0.0, 0.0}!!!
-	NoPoint = Point{math.MaxFloat64, math.MaxFloat64}
-	
+	NoPoint = Point{math.MaxInt, math.MaxInt}
+
 	// Der Null-Punkt an Position @0,0
 	ZeroPoint = Point{0.0, 0.0}
 )
 
 type Point struct {
-	X, Y float64
+	X, Y int
 }
 
-func PointAt(x, y float64) Point {
-	return Point{x, y}
+func PointAt[T Int32](x, y T) Point {
+	return Point{int(x), int(y)}
 }
 
-func (p Point) XY() (x, y float64) {
+func (p Point) XY() (x, y int) {
 	return p.X, p.Y
 }
 
@@ -45,5 +45,5 @@ func (p Point) String() string {
 	if p == NoPoint {
 		return "@NoPoint"
 	}
-	return fmt.Sprintf("@%.f,%.f", p.X, p.Y)
+	return fmt.Sprintf("@%d,%d", p.X, p.Y)
 }

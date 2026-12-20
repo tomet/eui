@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strings"
+
 	"github.com/tomet/eui/clr"
 	"github.com/tomet/eui/evt"
 	"github.com/tomet/eui/fnt"
@@ -16,10 +18,10 @@ import (
 type Label struct {
 	area geo.Area
 
-	w float64
-	h float64
+	w int
+	h int
 
-	text  string
+	lines []string
 	font  *fnt.Font
 	align geo.Align
 	fg    clr.Color
@@ -28,7 +30,7 @@ type Label struct {
 
 func NewLabel(text string) *Label {
 	return &Label{
-		text:  text,
+		lines: strings.Split(text, "\n"),
 		align: geo.CenterLeft,
 		w:     Fit,
 		h:     theme.RowHeight,
@@ -51,7 +53,7 @@ func (l *Label) SetAlign(align geo.Align) *Label {
 }
 
 func (l *Label) SetText(fmtOrArg ...any) *Label {
-	l.text = utl.FmtOrToStr(fmtOrArg)
+	l.lines = strings.Split(utl.FmtOrToStr(fmtOrArg), "\n")
 	return l
 }
 
@@ -82,7 +84,7 @@ func (l *Label) SetFont(font *fnt.Font) *Label {
 // Setzt die exakte Breite oder eine Gewichtung.
 //
 // Default ist [Fit].
-func (l *Label) SetWidth(sizeOrWeight float64) *Label {
+func (l *Label) SetWidth(sizeOrWeight int) *Label {
 	l.w = sizeOrWeight
 	return l
 }
@@ -93,7 +95,7 @@ func (l *Label) SetWidth(sizeOrWeight float64) *Label {
 //
 // Es ist auch [Fit] möglich, um das Label genau so
 // hoch wie den (ggf. mehrzeiligen) Text zu machen.
-func (l *Label) SetHeight(sizeOrWeight float64) *Label {
+func (l *Label) SetHeight(sizeOrWeight int) *Label {
 	l.h = sizeOrWeight
 	return l
 }
@@ -105,12 +107,12 @@ func (l *Label) SetHeight(sizeOrWeight float64) *Label {
 func (l *Label) HandleEvent(event evt.Event) {
 }
 
-func (l *Label) PreferredSize() (w, h float64) {
+func (l *Label) PreferredSize() (w, h int) {
 	w = l.w
 	h = l.h
 
 	if l.w == Fit || l.h == Fit {
-		textW, textH := l.font.MeasureLine(l.text)
+		textW, textH := l.font.MeasureLines(l.lines)
 
 		if l.w == Fit {
 			w = textW
@@ -135,5 +137,5 @@ func (l *Label) Draw(c *Canvas, area geo.Area) {
 	c.SetPrintColor(l.fg).
 		SetFont(l.font).
 		SetAlign(l.align).
-		PrintInsideOf(area, l.text)
+		PrintLinesInsideOf(area, l.lines)
 }

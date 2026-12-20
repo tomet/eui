@@ -8,7 +8,7 @@ const (
 	radioButtonMode
 )
 
-func (m buttonMode) isCheckBox() bool {
+func (m buttonMode) isCheckButton() bool {
 	return m == checkBoxMode
 }
 

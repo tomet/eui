@@ -1,66 +1,117 @@
 package ui
 
 import (
-	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"time"
+	"unicode"
+)
 
-	// dieser anonyme Import ist sehr wichtig,
-	// da sonst die GPU-Beschleunigung nicht
-	// aktiviert wird!!!
-	_ "github.com/gogpu/gg/gpu"
+// Auf welcher Seite soll das LayerShell-Panel angezeigt werden?
+type PanelSide int
 
-	"github.com/gogpu/gogpu"
-	"github.com/tomet/eui/keys"
+const (
+	PanelTop PanelSide = iota
+	PanelBottom
+	PanelLeft
+	PanelRight
+)
+
+type Renderer string
+
+const (
+	OpenGL   = Renderer("opengl")
+	Vulkan   = Renderer("vulkan")
+	Software = Renderer("software")
 )
 
 // Definiert die Einstellungen, mit denen die [Application] gestartet werden soll.
 //
-// [AppConfig] liefert die [DefaultApplicationConfig], welche z.B. mit den `With*`-Methoden
-// angepaßt werden kann.
+// Mit [ApplicationConfig.StartApp] wird die App schließlich gestartet.
 //
-// Die [*ApplicationConfig] wird dann an [Application.Run] übergeben.
+// Die Position des Fensters wird unter Wayland immer vom Compositor bestimmt. Eine App
+// hat keine Möglichkeit ihre Fensterposition zu ändern. Deshalb gibt es auch keine SetPosition()-Methode!
+//
+// Sollte die Position dennoch von der App geändert werden, kann auf die gobar-Funktionen zurückgegriffen
+// werden!
 type ApplicationConfig struct {
-	wmTitle   string
-	width     int
-	height    int
-	minWidth  int
-	minHeight int
-	maxWidth  int
-	maxHeight int
-	resizable bool
-}
-
-// Liefert den Basisnamen des Executables.
-func ExecutableName() string {
-	name, err := os.Executable()
-	if err != nil {
-		return "unknown-eui-application"
-	}
-	return filepath.Base(name)
+	renderer        Renderer
+	panelSide       PanelSide
+	panelSize       int
+	transparent     bool
+	class           string
+	title           string
+	width           int
+	height          int
+	minWidth        int
+	minHeight       int
+	resizable       bool
+	closable        bool
+	titleBarEnabled bool
+	tipLocation         TipLocation
+	onWindowClose   func()
 }
 
 // Liefert ein Default-*ApplicationConfig-Objekt, welches
 // dann angepaßt werden kann. Beispiel:
 //
-//			ui.AppConfig().
+//			ui.App = ui.AppConfig().
 //			  SetSize(1000, 900).
 //			  SetMinSize(400, 200).
-//			  SetWmTitle("MySuperiorApp").
-//	          Run(appFn)
+//			  SetTitle("MySuperiorApp").
+//	          StartApp()
 func AppConfig() *ApplicationConfig {
-	return &ApplicationConfig{
-		wmTitle:   ExecutableName(),
-		width:     800,
-		height:    600,
-		minWidth:  50,
-		minHeight: 30,
-		maxWidth:  0,
-		maxHeight: 0,
-		resizable: true,
+	class := "Unknown-Eui-Application"
+	executable := "unknown-eui-application"
+
+	exe, err := os.Executable()
+	if err == nil {
+		executable = filepath.Base(exe)
+		rs := []rune(executable)
+		if len(rs) > 0 {
+			rs := append([]rune{unicode.ToUpper(rs[0])}, rs[1:]...)
+			class = string(rs)
+		}
 	}
+
+	return &ApplicationConfig{
+		renderer:        OpenGL,
+		class:           class,
+		title:           executable,
+		width:           800,
+		height:          600,
+		minWidth:        50,
+		minHeight:       30,
+		transparent:     false,
+		titleBarEnabled: false,
+		resizable:       true,
+		closable:        true,
+		tipLocation:         TipBottomLeft,
+	}
+}
+
+// Startet die App als LayerShell.
+//
+// `side` bestimmt wo das Panel angezeigt werden soll.
+//
+// `size` bestimmt die Höhe/Breite in Pixel.
+func (cfg *ApplicationConfig) SetPanel(side PanelSide, size int) *ApplicationConfig {
+	cfg.panelSide = side
+	cfg.panelSize = size
+	return cfg
+}
+
+// Soll die Application einen transparenten Hintergrund haben?
+func (cfg *ApplicationConfig) SetTransparent(transparent bool) *ApplicationConfig {
+	cfg.transparent = transparent
+	return cfg
+}
+
+// Wo sollen Tooltips per Default angezeigt werden?
+//
+// Default ist [TipBottomLeft].
+func (cfg *ApplicationConfig) SetTipLocation(mode TipLocation) *ApplicationConfig {
+	cfg.tipLocation = mode
+	return cfg
 }
 
 // Setzt die initiale Größe des Application-Fensters.
@@ -81,15 +132,6 @@ func (cfg *ApplicationConfig) SetMinSize(w, h int) *ApplicationConfig {
 	return cfg
 }
 
-// Setzt die maximale Größe des Application-Fensters.
-//
-// Default ist 0 x 0 (keine Beschränkung).
-func (cfg *ApplicationConfig) SetMaxSize(w, h int) *ApplicationConfig {
-	cfg.maxWidth = w
-	cfg.maxHeight = h
-	return cfg
-}
-
 // Ist das Fenster in der Größe veränderbar?
 //
 // Default ist `true`.
@@ -98,141 +140,77 @@ func (cfg *ApplicationConfig) SetResizable(resizable bool) *ApplicationConfig {
 	return cfg
 }
 
-// Setzt den Wayland-Fenster-Titel.
-func (cfg *ApplicationConfig) SetWmTitle(title string) *ApplicationConfig {
-	cfg.wmTitle = title
+// Setzt die Window-Klasse (X11) bzw. die App-ID (Wayland).
+//
+// Default ist der Basisname des Executables, wobei der erste Buchstabe gross geschrieben wird.
+func (cfg *ApplicationConfig) SetClass(wmClass string) *ApplicationConfig {
+	cfg.class = wmClass
 	return cfg
 }
 
-func (cfg *ApplicationConfig) toGgConfig() gogpu.Config {
-	// Wichtig: Unbedingt Vulkan als GPU-Schnittstelle verwenden!
-	// GLES funktioniert nicht richtig und Software ist beim Text-Rendering
-	// viel zu langsam!
-	//
-	// Es muß unbedingt ein Vulkan-Treiber installiert sein:
-	// Arch-Pakete: vulkan-intel vulkan-icd-leader und vulkan-tools
-	//
-	// 'vulkaninfo --summary' liefert infos zur Grafikkarte.
-	ggCfg := gogpu.DefaultConfig().
-		WithGraphicsAPI(gogpu.GraphicsAPIVulkan)
-
-	ggCfg.Width = cfg.width
-	ggCfg.Height = cfg.height
-	ggCfg.MinWidth = cfg.minWidth
-	ggCfg.MinHeight = cfg.minHeight
-	ggCfg.MaxWidth = cfg.maxWidth
-	ggCfg.MaxHeight = cfg.maxHeight
-	ggCfg.Title = cfg.wmTitle
-	ggCfg.Resizable = cfg.resizable
-
-	return ggCfg
+// Setzt den Titel des Fensters und den Titel in der eventuell eingeblendeten
+// Titleleiste.
+//
+// Diese Einstellung kann durch [Application.SetDefaultTitle] oder [Page.SetTitle] überschrieben
+// werden.
+func (cfg *ApplicationConfig) SetTitle(title string) *ApplicationConfig {
+	cfg.title = title
+	return cfg
 }
 
-// Startet die Anwendung mit den Einstellungen der [ApplicationConfig].
+// Wird aufgerufen, wenn entweder der Close-Button in der Titlebar geklickt wird
+// oder vom Window-Manager ein Window-Close-Request kommt.
 //
-// Dabei wird das Application-Singleton-Objekt erzeugt, auf welches mit [App]
-// aus allen Bereichen der Anwendung heraus einfach zugegriffen werden kann.
+// Es muß [ApplicationConfig.SetWindowClosable] `true` sein, damit dieses Callback
+// verwendet wird.
 //
-// `appThreadFn` wird in einem eigenen App-Thread ausgeführt.
-//
-// Dieser Thread wird mit dem Main-Thread, in welchem gogpu läuft
-// synchronisiert: Wann immer Code im Application-Thread ausgeführt wird,
-// ist der Main-Thread angehalten.
-//
-// Der Code zum Rendern der UI ([Widget.Draw]) wird im separaten Render-Thread ausgeführt.
-// [Widget.Draw] darf nur den Status der Widgets/App auslesen und entsprechend darstellen,
-// den Status aber NICHT verändern! Während [Widget.Draw] ausgeführt wird, ist jedoch
-// sichergestellt, daß der App-Thread angehalten ist und sich der Status nicht verändert!
-//
-// Es laufen also insgesamt 3 Threads: Der Main-Thread in dem die gogpu Logik und das Event-System läuft.
-// Der App-Thread welcher die Events vom Main-Thread erhält und in dem die gesamte restliche Anwendung läuft.
-// Und schließlich der gogpu-Render-Thread, der nur für die Darstellung der Widgets zuständig ist.
-// Die Aufrufe von [Widget.Draw] finden ausschließlich im Render-Thread statt.
-//
-// Der separate App-Thread ist notwendig, um die gesamte Anwendung sequentiell ablaufen zu lassen.
-// So ist es möglich, einfach auf die Fertigstellung eines modalen Dialogs zu warten:
-//
-//	ok := dlg.Confirm("Wirklich löschen?")
-//
-// Ansonsten wären überall Callback-Funktionen notwendig:
-//
-//	dlg.Confirm("Wirklich löschen?", onResultCallback)
-//
-// Es ist unbedingt notwendig, daß innerhalb er `appThreadFn` [Application.RunNewLoop] aufgerufen
-// wird, denn die Application wartet mit dem Erzeugen des Fenster auf den Aufruf dieser Methode!
-func (cfg *ApplicationConfig) Run(appThreadFn func()) {
-	ggCfg := cfg.toGgConfig()
+// Diese Einstellung kann von jeder [Page] durch [Page.OnWindowClose] überschrieben
+// werden!
+func (cfg *ApplicationConfig) OnWindowClose(cb func()) *ApplicationConfig {
+	cfg.onWindowClose = cb
+	return cfg
+}
 
-	// kleiner Hack: ggConfig.Width/Height werden ignoriert
-	// sobald gg.ApplicationConfig.MinWidth/MinHeight gesetzt sind!
-	// Deshalb bei Start MinWidth/MinHeight auf Width/Height setzten
-	// und nachdem das erste Frame gerendert wurde, App().SetMinSize() aufrufen
-	// um die ursprüngliche Mindestgröße zu setzen.
-	if cfg.width > 0 && cfg.resizable {
-		ggCfg.MinWidth = cfg.width
-		ggCfg.MinHeight = cfg.height
-	}
+// Kann die App durch den WindowManager oder durch einen Klick auf das Close-Symbol
+// in einer eventuell aktivierten Titlebar geschlossen werden können?
+//
+// Falls `closable` true ist (Default), wird bei einem Close-Request die
+// durch [ApplicationConfig.OnWindowClose] gesetzte Callback-Funktion aufgerufen.
+// Falls keine Callback-Funktion gesetzt ist, wird [Application.Quit] aufgerufen.
+//
+// Falls `closable` false ist, der Close-Button in der Titlebar ausgegraut und auch
+// Close-Requests vom Window-Manager werden ignoriert.
+//
+// Diese Einstellung kann von jeder [Page] durch [Page.SetWindowClosable] überschrieben werden!
+func (cfg *ApplicationConfig) SetWindowClosable(closable bool) *ApplicationConfig {
+	cfg.closable = closable
+	return cfg
+}
 
-	app := &Application{
-		ggApp:        gogpu.NewApp(ggCfg),
-		ackFirstLoop: make(chan struct{}),
-		layers:       []*layer{newLayer()},
-	}
+// Soll die Titelleiste des Fensters angezeigt werden? Das ist eine Client-Side-Decoration,
+// wird also von EUI selbst gezeichnet.
+//
+// Default ist `false`.
+func (cfg *ApplicationConfig) SetTitleBarEnabled(enabled bool) *ApplicationConfig {
+	cfg.titleBarEnabled = enabled
+	return cfg
+}
 
-	keys.ChainFunc = func(km keys.KeyMap) {
-		app.subKeyMap = km
-	}
+// Setzt den zu verwendenden Renderer. Default ist [OpenGL].
+func (cfg *ApplicationConfig) SetRenderer(renderer Renderer) *ApplicationConfig {
+	cfg.renderer = renderer
+	return cfg
+}
 
-	app.ggApp.OnDraw(app.onDraw)
-	app.ggApp.OnResize(app.onResize)
-	app.ggApp.OnUpdate(app.onUpdate)
-	
-	// die Mindest-Größe erst 1 Sekunde nach dem Start setzen
-	if cfg.minWidth > 0 || cfg.minHeight > 0 {
-		app.AddTimer(time.Millisecond * 1000, func() {
-			app.ggApp.SetMinSize(cfg.minWidth, cfg.minHeight)
-		})
-	}
-	
-	application = app
-
-	go func() {
-		appThreadFn()
-		app.ggApp.Quit()
-	}()
-
-	// warten bis appThreadFn() zu ersten mal ui.RunNewLoop() aufruft.
-	// Erst dann das Fenster öffnen.
-	<-app.ackFirstLoop
-
-	app.AddCallback(func() {
-		// ein zweiter Aufruf von AddCallback() stellt sicher, daß bereits ein
-		// Frame gerendert wurde und das Fenster sichtbar ist.
-		app.AddCallback(func() {
-			app.ggAppRunning = true
-			// Die gobar-WindowId ermitteln
-			go func() {
-				pidOpt := fmt.Sprintf("--pid=%d", os.Getpid())
-				for retry := 0; retry < 10; retry++ {
-					cmd := exec.Command("gobar", "win", "list", pidOpt, "id")
-					data, err := cmd.CombinedOutput()
-					if err == nil {
-						lines := splitLines(data)
-						if len(lines) == 1 {
-							app.AddCallback(func() {
-								app.winId = lines[0]
-							}).RequestUpdate()
-							return
-						}
-					}
-					time.Sleep(time.Millisecond * 500)
-				}
-			}()
-
-			// Window-OnClose-Event-Handler setzen
-			app.ggApp.PrimaryWindow().SetOnClose(app.onWindowClose)
-		}).RequestUpdate()
-	})
-
-	app.ggApp.Run()
+// Startet die Anwendung und liefert die [Application].
+//
+// [ui.App] sollte auf den Rückgabewert gesetzt werden, damit global auf das [Application]-Singleton
+// zugegriffen werden kann:
+//
+//	ui.App = AppConfig().SetSize(1000, 800).StartApp()
+//
+// Bemerkung: Im Hintergrund wird [ui.App] von StartApp() auch gesetzt, falls der User
+// darauf vergisst. Es ist jedoch deutlicher, wenn ui.App explizit gesetzt wird.
+func (cfg *ApplicationConfig) StartApp() *Application {
+	return startApplication(cfg)
 }

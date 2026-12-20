@@ -5,7 +5,7 @@ import (
 	"github.com/tomet/eui/theme"
 )
 
-func Field(labelWidth float64, labelText string, widgets ...Widget) Widget {
+func Field(labelWidth int, labelText string, widgets ...Widget) Widget {
 	return Row().
 		Add(NewLabel(labelText).
 			SetWidth(labelWidth).

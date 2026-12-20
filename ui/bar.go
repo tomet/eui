@@ -14,13 +14,13 @@ type Bar struct {
 	align       geo.Align
 	padding     geo.Sides
 	margin      geo.Sides
-	spacing     float64
+	spacing     int
 
-	w float64
-	h float64
+	w int
+	h int
 
 	bg           clr.Color
-	cornerRadius float64
+	cornerRadius int
 
 	fg      clr.Color
 	borders geo.Sides
@@ -118,9 +118,9 @@ func (bar *Bar) Clear() *Bar {
 
 // Gibt die Höhe der [Bar] an.
 //
-// Kann eine Pixel-Höhe, eine Gewichtung (-1.0) oder
+// Kann eine Pixel-Höhe, eine Gewichtung (-1) oder
 // auch [Fit] sein, die Höhe der Bar dem Inhalt anzupassen.
-func (bar *Bar) SetHeight(sizeOrWeight float64) *Bar {
+func (bar *Bar) SetHeight(sizeOrWeight int) *Bar {
 	bar.h = sizeOrWeight
 	return bar
 }
@@ -129,7 +129,7 @@ func (bar *Bar) SetHeight(sizeOrWeight float64) *Bar {
 //
 // Kann eine Pixel-Breite, eine Gewichtung (-1.0) oder
 // auch [Fit] sein, die Breite der Bar dem Inhalt anzupassen.
-func (bar *Bar) SetWidth(sizeOrWeight float64) *Bar {
+func (bar *Bar) SetWidth(sizeOrWeight int) *Bar {
 	bar.w = sizeOrWeight
 	return bar
 }
@@ -140,7 +140,7 @@ func (bar *Bar) SetWidth(sizeOrWeight float64) *Bar {
 
 // Setzt den Default-Abstand zwischen den Elementen.
 // Default-Wert ist [theme.Space]
-func (bar *Bar) SetSpacing(spacing float64) *Bar {
+func (bar *Bar) SetSpacing(spacing int) *Bar {
 	bar.spacing = spacing
 	return bar
 }
@@ -209,7 +209,7 @@ func (bar *Bar) SetBg(bg clr.Color) *Bar {
 //
 // Bei Borders funktioniert das nur, wenn alle Seiten gesetzt sind und die gleiche
 // Breite haben!
-func (bar *Bar) SetCornerRadius(r float64) *Bar {
+func (bar *Bar) SetCornerRadius(r int) *Bar {
 	bar.cornerRadius = r
 	return bar
 }
@@ -239,12 +239,12 @@ func (bar *Bar) addNewChild(child *barChild) {
 	if len(bar.children) > 0 {
 		lastChild = bar.children[len(bar.children)-1]
 	}
-	
+
 	// fügt als Spacing ggf. ein neues Space-Objekt ein
 	if lastChild != nil && !lastChild.isSpace() && !child.isSpace() && bar.spacing > 0.0 {
 		bar.children = append(bar.children, &barChild{widget: Space(bar.spacing)})
 	}
-	
+
 	bar.children = append(bar.children, child)
 }
 
@@ -272,12 +272,12 @@ func (bar *Bar) HandleEvent(event evt.Event) {
 	}
 }
 
-func (bar *Bar) PreferredSize() (w, h float64) {
-	w = -1.0
-	h = -1.0
+func (bar *Bar) PreferredSize() (w, h int) {
+	w = -1
+	h = -1
 
-	fitW := 0.0
-	fitH := 0.0
+	fitW := 0
+	fitH := 0
 
 	if bar.w == Fit || bar.h == Fit {
 		fitW, fitH = bar.orientation.MainAndCrossToWidthAndHeight(bar.calculateFixedChildSizes())
@@ -285,13 +285,13 @@ func (bar *Bar) PreferredSize() (w, h float64) {
 
 	if bar.w == Fit {
 		w = fitW + bar.padding.HSize()
-	} else if bar.w >= 0.0 {
+	} else if bar.w >= 0 {
 		w = bar.w
 	}
 
 	if bar.h == Fit {
 		h = fitH + bar.padding.VSize()
-	} else if bar.h >= 0.0 {
+	} else if bar.h >= 0 {
 		h = bar.h
 	}
 
@@ -302,7 +302,7 @@ func (bar *Bar) PreferredSize() (w, h float64) {
 // der Children. Flexible Widgets (Weight > 0.0) werden NICHT berücksichtigt!
 //
 // Wird benötigt, wenn die Breite/Höhe mit [Fit] angegeben ist.
-func (bar *Bar) calculateFixedChildSizes() (totalMainSize, maxCrossSize float64) {
+func (bar *Bar) calculateFixedChildSizes() (totalMainSize, maxCrossSize int) {
 	for _, child := range bar.children {
 		child.mainSize, child.crossSize = child.preferredSize(bar.orientation)
 
@@ -315,7 +315,7 @@ func (bar *Bar) calculateFixedChildSizes() (totalMainSize, maxCrossSize float64)
 		}
 
 		totalMainSize += child.mainSize
-		maxCrossSize = geo.Max(maxCrossSize, child.crossSize)
+		maxCrossSize = max(maxCrossSize, child.crossSize)
 	}
 
 	return totalMainSize, maxCrossSize
@@ -330,18 +330,18 @@ func (bar *Bar) calculateChildSizes(area geo.Area) {
 
 		child.mainSize = mainSize
 
-		if crossSize < 0.0 {
+		if crossSize < 0 {
 			child.crossSize = (-crossSize) * maxCrossSize
 		} else {
 			child.crossSize = crossSize
 		}
 	}
 
-	totalWeight := 0.0
+	totalWeight := 0
 	restMainSize := totalMainSize
 
 	for _, child := range bar.children {
-		if child.mainSize < 0.0 {
+		if child.mainSize < 0 {
 			totalWeight += (-child.mainSize)
 		} else {
 			restMainSize -= child.mainSize
@@ -349,25 +349,25 @@ func (bar *Bar) calculateChildSizes(area geo.Area) {
 	}
 
 	for _, child := range bar.children {
-		if child.mainSize < 0.0 {
+		if child.mainSize < 0 {
 			child.mainSize = (restMainSize / totalWeight) * (-child.mainSize)
 		}
 	}
 }
 
 // Berechnet und setzt die Felder child.mainPos und child.crossPos.
-func (bar *Bar) calculateChildPositions(offset, crossOffset, size, crossSize float64, anchor, crossAnchor geo.Anchor) {
-	childrenSize := 0.0
+func (bar *Bar) calculateChildPositions(offset, crossOffset, size, crossSize int, anchor, crossAnchor geo.Anchor) {
+	childrenSize := 0
 
 	for _, child := range bar.children {
 		childrenSize += child.mainSize
 	}
 
-	pos := anchor.CalcOffset(size, childrenSize) + offset
+	pos := anchor.CalcOffset(childrenSize, size) + offset
 
 	for _, child := range bar.children {
 		child.mainPos = pos
-		child.crossPos = crossOffset + crossAnchor.CalcOffset(crossSize, child.crossSize)
+		child.crossPos = crossOffset + crossAnchor.CalcOffset(child.crossSize, crossSize)
 		pos += child.mainSize
 	}
 }
@@ -386,7 +386,7 @@ func (bar *Bar) Draw(c *Canvas, area geo.Area) {
 	} else {
 		if bar.bg.IsVisible() {
 			c.SetFillColor(bar.bg)
-			if bar.cornerRadius > 0.0 {
+			if bar.cornerRadius > 0 {
 				c.FillRoundArea(area, bar.cornerRadius)
 			} else {
 				c.FillArea(area)
@@ -395,12 +395,7 @@ func (bar *Bar) Draw(c *Canvas, area geo.Area) {
 
 		if bar.borders.IsVisible() && bar.fg.IsVisible() {
 			c.SetStrokeColor(bar.fg)
-			if bar.cornerRadius > 0.0 {
-				c.SetStrokeWidth(bar.borders.Top).
-					StrokeRoundArea(area, bar.cornerRadius)
-			} else {
-				c.StrokeBorders(area, bar.borders)
-			}
+			c.StrokeBorders(area, bar.borders)
 		}
 	}
 
@@ -411,7 +406,7 @@ func (bar *Bar) Draw(c *Canvas, area geo.Area) {
 			FillArea(area)
 
 		c.SetStrokeColor(theme.White).
-			SetStrokeWidth(1.0).
+			SetStrokeWidth(1).
 			StrokeArea(area)
 	}
 
@@ -425,11 +420,11 @@ func (bar *Bar) Draw(c *Canvas, area geo.Area) {
 type barChild struct {
 	widget Widget
 
-	mainSize  float64
-	crossSize float64
+	mainSize  int
+	crossSize int
 
-	mainPos  float64
-	crossPos float64
+	mainPos  int
+	crossPos int
 }
 
 func (c *barChild) isSpace() bool {
@@ -437,9 +432,9 @@ func (c *barChild) isSpace() bool {
 	return ok
 }
 
-func (c *barChild) preferredSize(orient geo.Orientation) (mainSize, crossSize float64) {
+func (c *barChild) preferredSize(orient geo.Orientation) (mainSize, crossSize int) {
 	if space, ok := c.widget.(Space); ok {
-		return space.PreferredMainAxisSize(), 0.0
+		return space.PreferredMainAxisSize(), 0
 	}
 	return orient.MainAndCrossAxis(c.widget.PreferredSize())
 }

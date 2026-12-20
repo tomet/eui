@@ -15,28 +15,28 @@ func (o Orientation) IsHorizontal() bool {
 	return o == Horizontal
 }
 
-func (o Orientation) MainAndCrossAxis(w, h float64) (mainSize, crossSize float64) {
+func (o Orientation) MainAndCrossAxis(w, h int) (mainSize, crossSize int) {
 	if o == Horizontal {
 		return w, h
 	}
 	return h, w
 }
 
-func (o Orientation) MainAndCrossToWidthAndHeight(mainSize, crossSize float64) (w, h float64) {
+func (o Orientation) MainAndCrossToWidthAndHeight(mainSize, crossSize int) (w, h int) {
 	if o == Horizontal {
 		return mainSize, crossSize
 	}
 	return crossSize, mainSize
 }
 
-func (o Orientation) MainAxis(w, h float64) float64 {
+func (o Orientation) MainAxis(w, h int) int {
 	if o == Horizontal {
 		return w
 	}
 	return h
 }
 
-func (o Orientation) CrossAxis(w, h float64) float64 {
+func (o Orientation) CrossAxis(w, h int) int {
 	if o == Horizontal {
 		return h
 	}

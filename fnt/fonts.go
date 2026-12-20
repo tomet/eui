@@ -1,11 +1,7 @@
 package fnt
 
 import (
-	"log"
-
 	_ "embed"
-
-	"github.com/gogpu/gg/text"
 )
 
 //go:embed DejaVuSans.ttf
@@ -33,24 +29,23 @@ var dejaVuSansMonoItalic []byte
 var dejaVuSansMonoBoldItalic []byte
 
 var (
-	DejaVuSans     = newFamily("DejaVuSans", dejaVuSans, dejaVuSansBold, dejaVuSansItalic, dejaVuSansBoldItalic)
-	DejaVuSansMono = newFamily("DejaVuSansMono", dejaVuSansMono, dejaVuSansMonoBold, dejaVuSansMonoItalic, dejaVuSansMonoBoldItalic)
+	DejaVuSans = &Family{
+		name: "DejaVuSans",
+		styles: map[Style][]byte{
+			Normal:        dejaVuSans,
+			Bold:          dejaVuSansBold,
+			Italic:        dejaVuSansItalic,
+			Bold | Italic: dejaVuSansBoldItalic,
+		},
+	}
+
+	DejaVuSansMono = &Family{
+		name: "DejaVuSansMono",
+		styles: map[Style][]byte{
+			Normal:        dejaVuSansMono,
+			Bold:          dejaVuSansMonoBold,
+			Italic:        dejaVuSansMonoItalic,
+			Bold | Italic: dejaVuSansMonoBoldItalic,
+		},
+	}
 )
-
-func newFamily(name string, normal, bold, italic, boldItalic []byte) *Family {
-	return &Family{
-		name:       name,
-		normal:     loadFontSource(normal),
-		bold:       loadFontSource(bold),
-		italic:     loadFontSource(italic),
-		boldItalic: loadFontSource(boldItalic),
-	}
-}
-
-func loadFontSource(data []byte) *text.FontSource {
-	src, err := text.NewFontSource(data)
-	if err != nil {
-		log.Fatal(err)
-	}
-	return src
-}

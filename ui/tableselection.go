@@ -113,7 +113,6 @@ func (ms *multiTableSelection[T]) OnChanged(cb func()) TableSelection[T] {
 }
 
 func (ms *multiTableSelection[T]) changed() {
-	App().RequestRedraw()
 	if ms.onChanged != nil {
 		ms.onChanged()
 	}
@@ -196,7 +195,6 @@ func (ss *singleTableSelection[T]) OnChanged(cb func()) TableSelection[T] {
 }
 
 func (ss *singleTableSelection[T]) changed() {
-	App().RequestRedraw()
 	if ss.onChanged != nil {
 		ss.onChanged()
 	}

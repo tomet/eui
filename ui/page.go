@@ -32,13 +32,6 @@ import (
 // Ebenso kann eine Page den Titel in der Titlebar ([Application.SetTitlebarEnabled]) setzen und
 // auch bestimmen, was passiert, wenn der Window-Manager die Applikation schließen möchte ([Page.Setclosable]).
 type Page struct {
-	eventCh    chan evt.Event
-	callbackCh chan func()
-	ackCh      chan struct{}
-
-	eventDone bool
-	done      bool
-
 	// ist per Default nil.
 	keyMap keys.KeyMap
 
@@ -55,16 +48,14 @@ type Page struct {
 	focusIndex int
 
 	onWindowClose func()
+	onPushing     func()
 	onPushed      func()
+	onPopping     func()
+	onPopped      func()
 }
 
-// Erzeugt ein Page, welches den gesamten, verfügbaren Bereich ausfüllt.
 func NewPage() *Page {
-	return &Page{
-		callbackCh: make(chan func(), 1),
-		eventCh:    make(chan evt.Event, 1),
-		ackCh:      make(chan struct{}, 1),
-	}
+	return &Page{}
 }
 
 //--------------------------------------------------------------------------------
@@ -80,6 +71,7 @@ func (page *Page) SetKeyMap(km keys.KeyMap) *Page {
 	return page
 }
 
+// Liefert die KeyMap der Page.
 func (page *Page) KeyMap() keys.KeyMap {
 	return page.keyMap
 }
@@ -99,9 +91,14 @@ func (page *Page) SetChild(child Widget) *Page {
 // Dies kann entweder durch den Close-Button in einer aktivierten Titleleiste
 // oder durch eine Close-Kommando des Window-Managers ausgelöst werden.
 //
-// Um die Anwendung tatsächlich zu beenden, muss `cb` z.B. [App().Quit] aufrufen.
+// Um die Anwendung tatsächlich zu beenden, muss `cb` z.B. [App.Quit] aufrufen.
 func (page *Page) OnWindowClose(cb func()) *Page {
 	page.onWindowClose = cb
+	return page
+}
+
+func (page *Page) OnPushing(cb func()) *Page {
+	page.onPushing = cb
 	return page
 }
 
@@ -109,6 +106,41 @@ func (page *Page) OnWindowClose(cb func()) *Page {
 func (page *Page) OnPushed(cb func()) *Page {
 	page.onPushed = cb
 	return page
+}
+
+func (page *Page) OnPopping(cb func()) *Page {
+	page.onPopping = cb
+	return page
+}
+
+func (page *Page) OnPopped(cb func()) *Page {
+	page.onPopped = cb
+	return page
+}
+
+func (page *Page) pushing() {
+	if page.onPushing != nil {
+		page.onPushing()
+	}
+}
+
+func (page *Page) pushed() {
+	page.FocusFirst()
+	if page.onPushed != nil {
+		page.onPushed()
+	}
+}
+
+func (page *Page) popping() {
+	if page.onPopping != nil {
+		page.onPushing()
+	}
+}
+
+func (page *Page) popped() {
+	if page.onPopped != nil {
+		page.onPopped()
+	}
 }
 
 //--------------------------------------------------------------------------------
@@ -177,19 +209,16 @@ func (page *Page) changeFocusIndex(idx int) {
 
 	page.focusIndex = idx
 
-	App().
-		AddCallback(func() {
-			if unfocusedWidget != focusedWidget {
-				unfocusedWidget.HandleEvent(&evt.FocusEvent{
-					Focused: false,
-				})
-			}
-			focusedWidget.HandleEvent(&evt.FocusEvent{
-				Focused: true,
+	App.AddCallback(func() {
+		if unfocusedWidget != focusedWidget {
+			unfocusedWidget.HandleEvent(&evt.FocusEvent{
+				Focused: false,
 			})
-		}).
-		RequestRedraw().
-		RequestUpdate()
+		}
+		focusedWidget.HandleEvent(&evt.FocusEvent{
+			Focused: true,
+		})
+	})
 
 }
 
@@ -223,41 +252,6 @@ func (page *Page) FocusedWidget() Widget {
 }
 
 //--------------------------------------------------------------------------------
-// Loop
-//--------------------------------------------------------------------------------
-
-func (page *Page) run() {
-	page.FocusFirst()
-
-	if page.onPushed != nil {
-		page.onPushed()
-	}
-
-	for !page.done {
-		select {
-		case cb, ok := <-page.callbackCh:
-			if ok {
-				cb()
-				page.ackCh <- struct{}{}
-			}
-		case event, ok := <-page.eventCh:
-			page.eventDone = false
-			if ok {
-				page.handleEvent(event)
-				if !page.eventDone {
-					page.ackCh <- struct{}{}
-				}
-			}
-		}
-	}
-	page.done = false
-}
-
-func (page *Page) quit() {
-	page.done = true
-}
-
-//--------------------------------------------------------------------------------
 // Widget-Interface
 //--------------------------------------------------------------------------------
 
@@ -278,12 +272,29 @@ func (page *Page) sendReleaseEvents() {
 		State:  evt.Released,
 	})
 	page.handleEvent(&evt.MouseMovedEvent{
-		Point: geo.PointAt(100000.0, 100000.0),
+		Point: geo.PointAt(100000, 100000),
 	})
-	App().RequestUpdate().RequestRedraw()
 }
 
 func (page *Page) handleEvent(event evt.Event) {
+	// Input-Events NUR an focusierte Widgets weitergeben!
+	if _, ok := event.(*evt.InputEvent); ok {
+		if w := page.FocusedWidget(); w != nil {
+			w.HandleEvent(event)
+		}
+		return
+	}
+
+	// Shortcuts als erstes an das focusierte Widget senden.
+	if _, ok := event.(*evt.ShortcutEvent); ok {
+		if w := page.FocusedWidget(); w != nil {
+			w.HandleEvent(event)
+			if event.IsConsumed() {
+				return
+			}
+		}
+	}
+
 	// Der Child-EventHandler hat Vorrang
 	if page.child != nil {
 		page.child.HandleEvent(event)
@@ -292,12 +303,8 @@ func (page *Page) handleEvent(event evt.Event) {
 		}
 	}
 
+	// einige Events behandelt wie Page selbst
 	switch ev := event.(type) {
-	case *evt.WindowCloseEvent:
-		if page.onWindowClose != nil {
-			ev.Consume()
-			page.onWindowClose()
-		}
 	case *evt.ShortcutEvent:
 		if len(page.focusOrder) > 0 {
 			if ev.Key == keys.Tab {
@@ -314,4 +321,5 @@ func (page *Page) handleEvent(event evt.Event) {
 			ev.Consume()
 		}
 	}
+
 }

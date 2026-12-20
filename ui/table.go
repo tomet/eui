@@ -7,12 +7,13 @@ import (
 	"github.com/tomet/eui/geo"
 	"github.com/tomet/eui/keys"
 	"github.com/tomet/eui/theme"
+	"github.com/tomet/inline"
 	"github.com/tomet/quickmatch"
 )
 
 type Table[T comparable] struct {
-	w float64
-	h float64
+	w int
+	h int
 
 	entries []T
 	columns []*TableColumn[T]
@@ -108,7 +109,7 @@ func (t *Table[T]) KeyCmds() *TableKeyCmds[T] {
 // Mit [Fit] wird die Tabelle genau so breit wie die Summe aller
 // Spaltenbreiten. Für gewichtete Spaltenbreiten wird eine Breite
 // von 50.0 angenommen.
-func (t *Table[T]) SetWidth(sizeOrWeight float64) *Table[T] {
+func (t *Table[T]) SetWidth(sizeOrWeight int) *Table[T] {
 	t.w = sizeOrWeight
 	return t
 }
@@ -119,7 +120,7 @@ func (t *Table[T]) SetWidth(sizeOrWeight float64) *Table[T] {
 //
 // [Fit] funktioniert hier nicht, da die Tabelle sonst je nach
 // Einträgen unterschiedlich hoch wäre.
-func (t *Table[T]) SetHeight(sizeOrWeight float64) *Table[T] {
+func (t *Table[T]) SetHeight(sizeOrWeight int) *Table[T] {
 	t.h = sizeOrWeight
 	return t
 }
@@ -153,7 +154,7 @@ func (t *Table[T]) AddNewColumn() *TableColumn[T] {
 
 // Prüft, ob sie die Position (`x` und `y`) innerhalb eines Table-Headers
 // befindet und liefert ggf. die entsprechende [TableColumn].
-func (t *Table[T]) ColumnHeaderAt(x, y float64) *TableColumn[T] {
+func (t *Table[T]) ColumnHeaderAt(x, y int) *TableColumn[T] {
 	if t.IsHeaderEnabled() && t.scroller.HeaderClipArea().ContainsPosition(x, y) {
 		for _, column := range t.columns {
 			if column.headerArea.ContainsPosition(x, y) {
@@ -398,7 +399,7 @@ func (t *Table[T]) IsRowVisible(row int) bool {
 // Liefert die Row an der angegeben Position oder -1,
 // falls sich keine Zeile an dieser Stelle befindet oder die
 // Tabelle leer ist.
-func (t *Table[T]) RowAt(x, y float64) int {
+func (t *Table[T]) RowAt(x, y int) int {
 	return t.scroller.RowAt(x, y)
 }
 
@@ -429,13 +430,13 @@ func (t *Table[T]) IsValidRow(row int) bool {
 // Setzt die Höhe einer Zeile. Alle Zeilen der Tabelle sind gleich hoch!
 //
 // Default ist [github.com/tomet/eui/theme.RowHeight].
-func (t *Table[T]) SetRowHeight(h float64) *Table[T] {
+func (t *Table[T]) SetRowHeight(h int) *Table[T] {
 	t.scroller.SetRowHeight(h)
 	return t
 }
 
 // Liefert die Höhe einer Zeile.
-func (t *Table[T]) RowHeight() float64 {
+func (t *Table[T]) RowHeight() int {
 	return t.scroller.RowHeight()
 }
 
@@ -468,7 +469,6 @@ func (t *Table[T]) CurrentRow() int {
 // Dafür ist [Table.JumpToRow] geeignet.
 func (t *Table[T]) SetCurrentRow(row int) *Table[T] {
 	t.currentRow = t.LimitRow(row)
-	App().RequestRedraw()
 	return t
 }
 
@@ -510,6 +510,13 @@ func (t *Table[T]) HoveredRow() int {
 // OnDrawRow
 //--------------------------------------------------------------------------------
 
+// Setzt die Funktion, welche zum Zeichnen der Daten-Zeilen verwendet wird.
+//
+// Wenn diese Callback-Funktion nicht gesetzt ist, wird [Table.DrawRowBackground],
+// [Table.DrawRowCells] und [Table.DrawRowOverlay] für jede Datenzeile aufgerufen.
+//
+// Das bedeutet, daß diese Zeile den kompletten Zeilen-Inhalt zeichnen muß. Es können
+// aber die oben genannten Funktionen aus dem Callback heraus verwendet werden.
 func (t *Table[T]) OnDrawRow(cb func(row int, c *Canvas, a geo.Area)) *Table[T] {
 	t.onDrawRow = cb
 	return t
@@ -542,6 +549,7 @@ func (t *Table[T]) DrawRowCells(row int, c *Canvas, a geo.Area) {
 	}
 }
 
+// Zeichnet den Hover-Hintergrund einer Zeile.
 func (t *Table[T]) DrawRowBackground(row int, c *Canvas, a geo.Area) {
 	if row == t.hoveredRow {
 		c.SetFillColor(theme.DarkGray).
@@ -549,6 +557,8 @@ func (t *Table[T]) DrawRowBackground(row int, c *Canvas, a geo.Area) {
 	}
 }
 
+// Zeichnet den Selection-Hintergrund und/oder die Rahmen für die aktuelle
+// Zeile ([Table.CurrentRow]).
 func (t *Table[T]) DrawRowOverlay(row int, c *Canvas, a geo.Area) {
 	color := theme.Gray
 	if t.focused {
@@ -556,14 +566,14 @@ func (t *Table[T]) DrawRowOverlay(row int, c *Canvas, a geo.Area) {
 	}
 
 	if t.selection.Contains(t.filteredEntries[row]) {
-		c.SetFillColor(color.WithAlpha(0x90)).
+		c.SetFillColor(color.WithAlpha(0x60)).
 			FillArea(a)
 	}
 
 	if row == t.currentRow {
 		c.SetStrokeColor(color).
 			SetStrokeWidth(2.0).
-			StrokeArea(a.ShrinkAll(1.0))
+			StrokeArea(a)
 	}
 }
 
@@ -571,13 +581,13 @@ func (t *Table[T]) DrawRowOverlay(row int, c *Canvas, a geo.Area) {
 // Widget-Interface
 //--------------------------------------------------------------------------------
 
-func (t *Table[T]) PreferredSize() (w, h float64) {
+func (t *Table[T]) PreferredSize() (w, h int) {
 	if t.w == Fit {
 		for _, col := range t.columns {
-			if col.w > 0.0 {
+			if col.w > 0 {
 				w += col.w
 			} else {
-				w += 50.0
+				w += 50
 			}
 		}
 		return w, t.h
@@ -587,6 +597,12 @@ func (t *Table[T]) PreferredSize() (w, h float64) {
 }
 
 func (t *Table[T]) Draw(c *Canvas, area geo.Area) {
+	c.SetStrokeColor(inline.If(t.focused, theme.PrimaryBlue, theme.SecondaryBlue)).
+		SetStrokeWidth(2).
+		StrokeArea(area)
+
+	area = area.Shrink(theme.SmallPadding)
+
 	minDataWidth, maxDataWidth := t.calcMinMaxColumnsWidth()
 
 	t.scroller.CalculateAreas(minDataWidth, maxDataWidth, area)
@@ -640,14 +656,14 @@ func (t *Table[T]) Draw(c *Canvas, area geo.Area) {
 
 // Liefert die konkreten Spaltenbreiten. Es werden also
 // für die gewichteten Breiten konkrete Werte berechnet.
-func (t *Table[T]) calcColWidths(totalW float64) []float64 {
-	widths := make([]float64, len(t.columns))
+func (t *Table[T]) calcColWidths(totalW int) []int {
+	widths := make([]int, len(t.columns))
 
-	fixedW := 0.0
-	totalWeight := 0.0
+	fixedW := 0
+	totalWeight := 0
 
 	for _, c := range t.columns {
-		if c.w > 0.0 {
+		if c.w > 0 {
 			fixedW += c.w
 		} else {
 			totalWeight += (-c.w)
@@ -657,7 +673,7 @@ func (t *Table[T]) calcColWidths(totalW float64) []float64 {
 	restW := totalW - fixedW
 
 	for i, c := range t.columns {
-		if c.w > 0.0 {
+		if c.w > 0 {
 			widths[i] = c.w
 		} else {
 			widths[i] = (-c.w) * (restW / totalWeight)
@@ -668,16 +684,16 @@ func (t *Table[T]) calcColWidths(totalW float64) []float64 {
 }
 
 // Berechnet die Minimum- und Maximum-Gesamtbreite aller Spalten.
-func (t *Table[T]) calcMinMaxColumnsWidth() (minW, maxW float64) {
+func (t *Table[T]) calcMinMaxColumnsWidth() (minW, maxW int) {
 	for _, c := range t.columns {
-		if c.w > 0.0 {
+		if c.w > 0 {
 			minW += c.w
-			if maxW >= 0.0 {
-				maxW = geo.Max(maxW, c.w)
+			if maxW >= 0 {
+				maxW = max(maxW, c.w)
 			}
 		} else {
 			minW += c.minW
-			maxW = -1.0
+			maxW = -1
 		}
 	}
 	return minW, maxW
@@ -690,7 +706,7 @@ func (t *Table[T]) HandleEvent(event evt.Event) {
 		return
 	case *evt.ButtonEvent:
 		if ev.IsLeft() && ev.IsPressed() {
-			if row := t.RowAt(ev.Click(1).XY()); row >= 0 {
+			if row := t.RowAt(ev.XY()); row >= 0 {
 				// ein Links-Klick auf eine Zeile
 				if ev.Modifiers.Shift() {
 					if t.currentRow >= 0 {
@@ -713,8 +729,8 @@ func (t *Table[T]) HandleEvent(event evt.Event) {
 					t.JumpToRow(row)
 				}
 				ev.Consume()
-				App().CurrentPage().FocusWidget(t)
-			} else if column := t.ColumnHeaderAt(ev.Click(1).XY()); column != nil {
+				App.CurrentPage().FocusWidget(t)
+			} else if column := t.ColumnHeaderAt(ev.XY()); column != nil {
 				// ein Links-Click auf einen Spalten-Header
 				if column.IsSortable() {
 					if t.sortColumn == column {
@@ -730,12 +746,11 @@ func (t *Table[T]) HandleEvent(event evt.Event) {
 			}
 		}
 	case *evt.MouseMovedEvent:
-		if !ev.IsDragging() {
+		if ev.Dragging == nil {
 			t.hoveredRow = t.RowAt(ev.XY())
 			for _, column := range t.columns {
 				column.hovered = column.headerArea.ContainsPoint(ev.Point)
 			}
-			App().RequestRedraw()
 		}
 	case *evt.ShortcutEvent:
 		if t.keyMap.Invoke(ev.Key) {

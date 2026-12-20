@@ -1,25 +1,14 @@
 package geo
 
-import "cmp"
+import (
+	"cmp"
+	"math"
+)
 
 type Numeric interface {
 	~int | ~int8 | ~int16 | ~int32 | ~int64 |
 		~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64 |
 		~float32 | ~float64
-}
-
-func Max[T cmp.Ordered](a, b T) T {
-	if b > a {
-		return b
-	}
-	return a
-}
-
-func Min[T cmp.Ordered](a, b T) T {
-	if b < a {
-		return b
-	}
-	return a
 }
 
 func MinMax[T cmp.Ordered](a, b T) (min, max T) {
@@ -29,14 +18,36 @@ func MinMax[T cmp.Ordered](a, b T) (min, max T) {
 	return a, b
 }
 
-func CenterOffset(a, b float64) float64 {
-	b, a = MinMax(a, b)
-	return (a - b) / 2.0
+func CenterOffset(src, dst int) int {
+	return RoundedHalf(dst - src)
 }
 
-func EndOffset(a, b float64) float64 {
-	b, a = MinMax(a, b)
-	return a - b
+func EndOffset(src, dst int) int {
+	return dst - src
+}
+
+func DivideAndRound[T, V Numeric](a T, b V) int {
+	return int(float64(a)/float64(b) + 0.5)
+}
+
+func MultiplyAndRound[T, V Numeric](a T, b V) int {
+	return int(float64(a)*float64(b) + 0.5)
+}
+
+func DivideAndFloor[T, V Numeric](a T, b V) int {
+	return int(float64(a) / float64(b))
+}
+
+func DivideAndCeil[T, V Numeric](a T, b V) int {
+	return int(math.Ceil(float64(a) / float64(b)))
+}
+
+func Round(v float64) int {
+	return int(v + 0.5)
+}
+
+func RoundedHalf[T Numeric](v T) int {
+	return int(float64(v)/2.0 + 0.5)
 }
 
 func Limit[T Numeric](v, min, max T) T {

@@ -11,13 +11,8 @@ import (
 // die Top-Page ([layer.TopPage]) des Top-Layers ([Application.TopLayer])
 // bekommt Events.
 type layer struct {
-	area     geo.Area
-	pages    []*Page
-	pageAnim *Animation
-}
-
-func newLayer() *layer {
-	return &layer{}
+	area  geo.Area
+	pages []*Page
 }
 
 func (l *layer) draw(c *Canvas, area geo.Area) {
@@ -26,8 +21,8 @@ func (l *layer) draw(c *Canvas, area geo.Area) {
 	rightPage := l.topPage()
 	leftPage := l.prevPage()
 
-	if !l.pageAnim.IsDone() && leftPage != nil {
-		leftArea := area.MoveLeft(area.W * l.pageAnim.Progress())
+	if App.pageAnim.IsRunning() && leftPage != nil {
+		leftArea := area.MoveLeft(geo.Round(float64(area.W) * App.pageAnim.Progress()))
 		leftPage.draw(c, leftArea)
 		rightPage.draw(c, area.MoveRightOf(leftArea))
 	} else {
@@ -37,26 +32,10 @@ func (l *layer) draw(c *Canvas, area geo.Area) {
 }
 
 func (l *layer) handleEvent(event evt.Event) {
-	if l.pageAnim.IsDone() {
-		l.pageAnim = nil
-		l.topPage().handleEvent(event)
-	}
-}
-
-func (l *layer) pushPage(page *Page) {
-	l.pages = append(l.pages, page)
-	if len(l.pages) > 1 {
-		l.pageAnim = AnimConfig().
-			OnDone(func() {
-				l.topPage().sendReleaseEvents()
-			}).Start()
-	}
+	l.topPage().handleEvent(event)
 }
 
 func (l *layer) topPage() *Page {
-	if len(l.pages) == 0 {
-		return nil
-	}
 	return l.pages[len(l.pages)-1]
 }
 
@@ -65,18 +44,4 @@ func (l *layer) prevPage() *Page {
 		return l.pages[len(l.pages)-2]
 	}
 	return nil
-}
-
-func (l *layer) popPage() {
-	page := l.topPage()
-	l.pageAnim = AnimConfig().
-		SetReverse(true).
-		OnDone(func() {
-			l.pages = l.pages[:len(l.pages)-1]
-			page.quit()
-			l.topPage().sendReleaseEvents()
-			App().updateTitleBar()
-			App().RequestUpdate().RequestRedraw()
-		}).
-		Start()
 }

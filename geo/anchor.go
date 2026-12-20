@@ -14,23 +14,23 @@ const (
 
 // Berechnet den Offset für die entsprechende Ausrichtung.
 //
-// Dabei ist egal, ob `a` oder `b` der größere Wert ist.
+// Dabei wird immer `src` an `dst` ausgerichtet.
+//
+// Wenn `src` grösser als `dst` ist, kann auch ein negativer
+// Offset geliefert werden!
 //
 //	totalW := 100.0
 //	w := 10.0
-//	Start.CalcOffset(totalW, w) // 0.0
-//	End.CalcOffset(totalW, w) // 90.0
-//	Center.CalcOffset(totalW, w) // 45.0
-//
-//	// Oder:
-//	End.CalcOffset(w, totalW) // 90.0
-func (an Anchor) CalcOffset(sizeA, sizeB float64) float64 {
+//	Start.CalcOffset(w, totalW) // 0
+//	End.CalcOffset(w, totalW) // 90
+//	Center.CalcOffset(w, totalW) // 45
+func (an Anchor) CalcOffset(src, dst int) int {
 	switch an {
 	case Middle:
-		return CenterOffset(sizeA, sizeB)
+		return CenterOffset(src, dst)
 	case End:
-		return EndOffset(sizeA, sizeB)
+		return EndOffset(src, dst)
 	default:
-		return 0.0
+		return 0
 	}
 }

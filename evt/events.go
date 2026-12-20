@@ -15,19 +15,9 @@ type MouseMovedEvent struct {
 	// die aktuelle Mauszeiger-Position
 	geo.Point
 
-	// Die Quelle des Drag-Events. Ist normalerweise
-	// das Widget, welches den Left-Click behandelt und das
-	// Dragging ausgelöst hat ([ButtonEvent.StartDragging]).
-	DragSource any
-	// die Maus-Position, an der die Drag-Operation gestartet wurde.
-	DragStart geo.Point
+	Dragging *Dragging
 
-	// der Tip-Text welcher für die aktuelle
-	// Mauszeiger-Position angezeigt werden soll.
-	Tip string
-	// der Shortcut, welcher für die aktuelle
-	// Mauszeiger-Position neben dem Tip-Text angezeigt werden soll.
-	Shortcut keys.Key
+	tip TipLike
 
 	consumed bool
 }
@@ -36,20 +26,21 @@ func (e *MouseMovedEvent) IsConsumed() bool {
 	return e.consumed
 }
 
-func (e *MouseMovedEvent) IsDraggingSource(widget any) bool {
-	return e.DragSource == widget
-}
-
-func (e *MouseMovedEvent) IsDragging() bool {
-	return e.DragSource != nil
-}
-
 func (e *MouseMovedEvent) Consume() {
 	e.consumed = true
 }
 
+func (e *MouseMovedEvent) SetTip(tip TipLike) *MouseMovedEvent {
+	e.tip = tip
+	return e
+}
+
+func (e *MouseMovedEvent) Tip() TipLike {
+	return e.tip
+}
+
 func (e *MouseMovedEvent) String() string {
-	return fmt.Sprintf("MouseMoved Point=%s DragSource=%v Shortcut=%s Tip=%q", e.Point, e.DragSource, e.Shortcut, e.Tip)
+	return fmt.Sprintf("MouseMoved Point=%s Dragging=%v Tip=%s", e.Point, e.Dragging, e.tip)
 }
 
 //--------------------------------------------------------------------------------
@@ -59,10 +50,10 @@ func (e *MouseMovedEvent) String() string {
 type MouseWheelEvent struct {
 	// die Mauszeiger-Position während des drehens des Mausrandes
 	geo.Point
-	
+
 	// wie weit wurde das Mausrad in X- und/oder Y-Richtung gedreht
 	Offset geo.Point
-	
+
 	consumed bool
 }
 
@@ -86,12 +77,11 @@ func (e *MouseWheelEvent) String() string {
 //
 // [ButtonEvent] behandelt Klicks (Single/Double/Trippe), Releases
 type ButtonEvent struct {
-	// aktuelle die Position der Maus. Ist vor allem für Release-Events
-	// wichtig.
+	// aktuelle die Position der Maus.
 	geo.Point
 
-	// enthält die Klick-Positionen für Single/Double/Tripple-Clicks
-	Clicks []geo.Point
+	// Die Anzahl der Klicks: 1 für Single-Click, 2 für Double-Click, usw.
+	Clicks int
 
 	// die Modifier-Tasten, die im Moment des Drückens/Loslassens
 	// der Maustaste gedrückt waren
@@ -100,11 +90,8 @@ type ButtonEvent struct {
 	State ButtonState
 	// LeftButton oder RightButton
 	Button MouseButton
-	
-	// Das Widget, welches den Dragging-Vorgang gestartet hat
-	DragSource any
-	// Die Position, an der der Dragging-Vorgang gestartet wurde.
-	DragStart geo.Point
+
+	dragging *Dragging
 
 	consumed bool
 }
@@ -115,13 +102,6 @@ func (be *ButtonEvent) IsConsumed() bool {
 
 func (be *ButtonEvent) Consume() {
 	be.consumed = true
-}
-
-func (be *ButtonEvent) Click(number int) geo.Point {
-	if number < 1 || number > len(be.Clicks) {
-		return geo.NoPoint
-	}
-	return be.Clicks[number-1]
 }
 
 func (be *ButtonEvent) IsLeft() bool {
@@ -141,35 +121,35 @@ func (be *ButtonEvent) IsReleased() bool {
 }
 
 func (be *ButtonEvent) IsSingleClick() bool {
-	return be.IsPressed() && len(be.Clicks) == 1
+	return be.IsPressed() && be.Clicks == 1
 }
 
 func (be *ButtonEvent) IsDoubleClick() bool {
-	return be.IsPressed() && len(be.Clicks) == 2
+	return be.IsPressed() && be.Clicks == 2
 }
 
 func (be *ButtonEvent) IsTrippleClick() bool {
-	return be.IsPressed() && len(be.Clicks) == 3
+	return be.IsPressed() && be.Clicks == 3
 }
 
-func (be *ButtonEvent) IsLeftSingleClickedOn(area geo.Area) bool {
-	return be.IsLeft() && be.IsSingleClick() && be.IsClickedOn(area)
+func (be *ButtonEvent) IsLeftClickedOn(area geo.Area) bool {
+	return be.IsLeft() && be.IsSingleClick() && area.ContainsPoint(be.Point)
 }
 
-func (be *ButtonEvent) IsRightClickedWithin(area geo.Area) bool {
-	return be.IsRight() && be.IsSingleClick() && be.IsClickedOn(area)
+func (be *ButtonEvent) IsRightClickedOn(area geo.Area) bool {
+	return be.IsRight() && be.IsSingleClick() && area.ContainsPoint(be.Point)
 }
 
-func (be *ButtonEvent) IsLeftDoubleClickedWithin(area geo.Area) bool {
-	return be.IsLeft() && be.IsDoubleClick() && be.IsClickedOn(area)
+func (be *ButtonEvent) IsLeftDoubleClickedOn(area geo.Area) bool {
+	return be.IsLeft() && be.IsDoubleClick() && area.ContainsPoint(be.Point)
 }
 
-func (be *ButtonEvent) IsLeftTrippleClickedWithin(area geo.Area) bool {
-	return be.IsLeft() && be.IsTrippleClick() && be.IsClickedOn(area)
+func (be *ButtonEvent) IsLeftTrippleClickedOn(area geo.Area) bool {
+	return be.IsLeft() && be.IsTrippleClick() && area.ContainsPoint(be.Point)
 }
 
 func (be *ButtonEvent) IsDroppedOver(targetWidget any, area geo.Area) bool {
-	return be.IsReleased() && be.IsLeft() && be.IsDragSource(targetWidget) && be.Point.IsOver(area)
+	return be.IsReleased() && be.IsLeft() && be.dragging.IsSource(targetWidget) && area.ContainsPoint(be.Point)
 }
 
 // Startet eine Drag/Drop-Aktion.
@@ -179,52 +159,24 @@ func (be *ButtonEvent) IsDroppedOver(targetWidget any, area geo.Area) bool {
 func (be *ButtonEvent) StartDragging(sourceWidget any) *ButtonEvent {
 	if be.IsLeft() {
 		be.consumed = true
-		be.DragSource = sourceWidget
-		be.DragStart = be.Point
+		be.dragging = &Dragging{
+			source: sourceWidget,
+			start:  be.Point,
+		}
 	}
 	return be
 }
 
-func (be *ButtonEvent) IsDragSource(widget any) bool {
-	return be.DragSource == widget
-}
-
-func (be *ButtonEvent) IsDragging() bool {
-	return be.DragSource != nil
+func (be *ButtonEvent) Dragging() *Dragging {
+	return be.dragging
 }
 
 func (be *ButtonEvent) IsDroppedOn(area geo.Area) bool {
-	return be.IsLeft() && be.IsReleased() && be.Point.IsOver(area)
-}
-
-func (be *ButtonEvent) IsClickedOn(area geo.Area) bool {
-	for _, click := range be.Clicks {
-		if !click.IsOver(area) {
-			return false
-		}
-	}
-	return true
+	return be.IsLeft() && be.IsReleased() && area.ContainsPoint(be.Point)
 }
 
 func (be *ButtonEvent) String() string {
-	s := fmt.Sprintf("Button=%s Modifiers=%s State=%s", be.Button, be.Modifiers, be.State)
-
-	if be.DragSource != nil {
-		s += fmt.Sprintf(" DragSource=%T", be.DragSource)
-	}
-
-	if len(be.Clicks) > 0 {
-		s += fmt.Sprintf(" Click(1)=%s", be.Click(1))
-
-	}
-	if len(be.Clicks) >= 2 {
-		s += fmt.Sprintf(" Click(2)=%s", be.Click(2))
-	}
-	if len(be.Clicks) >= 3 {
-		s += fmt.Sprintf(" Click(3)=%s", be.Click(3))
-	}
-
-	return s
+	return fmt.Sprintf("Button=%s Clicks=%d Modifiers=%s State=%s Dragging=%s", be.Button, be.Clicks, be.Modifiers, be.State, be.dragging)
 }
 
 //--------------------------------------------------------------------------------
@@ -272,55 +224,6 @@ func (c *InputEvent) String() string {
 }
 
 //--------------------------------------------------------------------------------
-// WindowCloseEvent
-//--------------------------------------------------------------------------------
-
-// Wird beim Drücken auf den Close-Button der Titelleiste oder
-// beim Versuch, das Fenster durch den Window-Manager zu schließen, ausgelöst.
-type WindowCloseEvent struct {
-	consumed bool
-}
-
-func (c *WindowCloseEvent) IsConsumed() bool {
-	return c.consumed
-}
-
-func (c *WindowCloseEvent) Consume() {
-	c.consumed = true
-}
-
-func (c *WindowCloseEvent) String() string {
-	return "WindowClose"
-}
-
-//--------------------------------------------------------------------------------
-// WindowFocusEvent
-//--------------------------------------------------------------------------------
-
-// Wird ausgelöst, wenn das Fenster selbst den Focus erhalten oder verloren hat.
-//
-// Das hat NICHTS mit dem Widget-Focus zu tun!
-//
-// Das Event kann auch nicht konsumiert werden.
-type WindowFocusEvent struct{
-	// Hat das Fenster den Focus erhalten (true) oder verloren (false)?
-	Focused bool
-}
-
-// Liefert immer `false`.
-func (c *WindowFocusEvent) IsConsumed() bool {
-	return false
-}
-
-// Wird ignoriert.
-func (c *WindowFocusEvent) Consume() {
-}
-
-func (c *WindowFocusEvent) String() string {
-	return fmt.Sprintf("WindowFocus Focused=%v", c.Focused)
-}
-
-//--------------------------------------------------------------------------------
 // FocusEvent
 //--------------------------------------------------------------------------------
 
@@ -338,4 +241,3 @@ func (e *FocusEvent) Consume() {
 func (e *FocusEvent) String() string {
 	return fmt.Sprintf("Focus Focused=%v", e.Focused)
 }
-

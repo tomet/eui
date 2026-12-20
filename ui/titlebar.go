@@ -4,6 +4,7 @@ import (
 	"github.com/tomet/eui/evt"
 	"github.com/tomet/eui/geo"
 	"github.com/tomet/eui/theme"
+	"github.com/tomet/inline"
 )
 
 type titleBar struct {
@@ -13,13 +14,14 @@ type titleBar struct {
 	title    string
 	closable bool
 
-	closeHovered bool
-	closePressed bool
-	closeClicked bool
+	windowIsFocused bool
+	closeHovered    bool
+	closePressed    bool
+	closeClicked    bool
 }
 
-func (t *titleBar) PreferredSize() (w, h float64) {
-	return -1, theme.RowHeight
+func newTitleBar() *titleBar {
+	return &titleBar{}
 }
 
 func (t *titleBar) HandleEvent(event evt.Event) {
@@ -32,17 +34,13 @@ func (t *titleBar) HandleEvent(event evt.Event) {
 		t.closePressed = false
 		if ev.IsOver(t.area) {
 			t.closeHovered = ev.IsOver(t.btnArea)
-			App().RequestRedraw()
 			ev.Consume()
 		}
 	case *evt.ButtonEvent:
-		if ev.IsLeftSingleClickedOn(t.btnArea) {
-			// nach zweitem Cancel bricht App nach durch auf X ab!
+		if ev.IsLeftClickedOn(t.btnArea) {
 			t.closePressed = true
 			t.closeHovered = false
-			App().AddCallback(func() {
-				App().requestWindowClose()
-			}).RequestUpdate().RequestRedraw()
+			App.windowCloseRequested()
 		} else {
 			t.closePressed = false
 			t.closeHovered = false
@@ -52,8 +50,8 @@ func (t *titleBar) HandleEvent(event evt.Event) {
 
 func (t *titleBar) Draw(c *Canvas, area geo.Area) {
 	t.area = area
-
-	c.SetFillColor(theme.PrimaryBlue).
+	
+	c.SetFillColor(inline.If(t.windowIsFocused, theme.PrimaryBlue, theme.Gray)).
 		FillArea(area)
 
 	area = area.ShrinkLeft(theme.Space).ShrinkRight(theme.Space)
@@ -71,15 +69,10 @@ func (t *titleBar) Draw(c *Canvas, area geo.Area) {
 
 	crossArea := t.btnArea.ShrinkAll(theme.SmallSpace)
 
-	if t.closable {
-		c.SetStrokeColor(theme.White)
-	} else {
-		c.SetStrokeColor(theme.SecondaryBlue)
-	}
-
-	c.SetStrokeWidth(2.0).
-		StrokeRoundLine(crossArea.X, crossArea.Y, crossArea.RightX(), crossArea.BottomY()).
-		StrokeRoundLine(crossArea.X, crossArea.BottomY(), crossArea.RightX(), crossArea.Y)
+	c.SetStrokeColor(inline.If(t.closable, theme.White, theme.SecondaryBlue)).
+		SetStrokeWidth(2).
+		StrokeLine(crossArea.X, crossArea.Y, crossArea.RightX(), crossArea.BottomY()).
+		StrokeLine(crossArea.X, crossArea.BottomY(), crossArea.RightX(), crossArea.Y)
 
 	c.SetFont(theme.Font).
 		SetPrintColor(theme.White).
